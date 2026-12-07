@@ -296,7 +296,8 @@ dialog.full{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-hei
 .ed-diff button.on{background:var(--accent);color:#fff}
 .ed-zoom{position:absolute;left:8px;bottom:12px;display:flex;flex-direction:column;gap:6px}
 .ed-zoom button{width:40px;height:40px;border-radius:12px;border:0;background:#fff;box-shadow:var(--sh);font-size:20px;color:#13233B}
-.ed-cur{display:flex;gap:10px;align-items:center;background:var(--soft);border-radius:14px;padding:8px 10px;margin-bottom:6px;font-size:13.5px}
+.ed-at{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--accent);font-size:.92em}
+.ed-cur{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--soft);border-radius:14px;padding:8px 10px;margin-bottom:6px;font-size:13.5px}
 .ed-cur .n{flex:1;min-width:0}.ed-cur .n b{display:block;font-size:15px}
 .ed-list li.sel{background:#FFF6CC;border-radius:8px}
 .ed-list .lk{display:block;color:var(--mute);font-size:12px}
@@ -475,7 +476,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 6;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 7;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -2522,8 +2523,8 @@ function renderBanner(){
   let h = '', cls = '';
   if(NAV){
     const v = NAV.view;
-    h = v ? `${v.off ? '⚠️ סטית מהמסלול · ' : ''}<b>${esc(v.cur?.name || '')}</b>${v.next ? ' ← ' + esc(v.next.name) : ''} · ${Math.round(v.progress * 100)}% · עוד ${esc(ל.durText(v.etaSec * 1000))} <button type="button" data-navstop="1" style="border:0;background:none;color:inherit;font-weight:700">⏹ סיום</button>`
-      : `🧭 ${esc(NAV.name)} · מחכה למיקום… <button type="button" data-navstop="1" style="border:0;background:none;color:inherit;font-weight:700">⏹</button>`;
+    h = v ? `${v.off ? '⚠️ סטית מהמסלול · ' : ''}<b>${esc(v.cur?.name || '')}</b>${v.next ? ' ← ' + esc(v.next.name) : ''} · ${Math.round(v.progress * 100)}% · עוד ${esc(ל.durText(v.etaSec * 1000))} ${NAV.planId ? '<button type="button" data-navedit="1" style="border:0;background:none;color:inherit;font-weight:700" aria-label="עריכת התוכנית">✏️</button>' : ''}<button type="button" data-navstop="1" style="border:0;background:none;color:inherit;font-weight:700">⏹ סיום</button>`
+      : `🧭 ${esc(NAV.name)} · מחכה למיקום… ${NAV.planId ? '<button type="button" data-navedit="1" style="border:0;background:none;color:inherit;font-weight:700" aria-label="עריכת התוכנית">✏️</button>' : ''}<button type="button" data-navstop="1" style="border:0;background:none;color:inherit;font-weight:700">⏹</button>`;
     cls = v?.off ? 'warn' : '';
   } else if(ra && ra.level !== 'ok'){ h = '⏰ ' + esc(ra.text) + ' <button type="button" data-gohome="1" style="border:0;background:none;color:inherit;font-weight:700">🏁 ניווט</button>'; cls = ra.level === 'soon' ? 'warn' : 'bad'; }
   else { const m = ל.meetActive(grp('meet'), Date.now()); if(m){ h = `👥 נקודת מפגש: ${esc(m.name)} <button type="button" data-gomeet2="1" style="border:0;background:none;color:inherit;font-weight:700">🧭</button>`; } }
@@ -2531,6 +2532,7 @@ function renderBanner(){
 }
 $('map-banner').onclick = e => {
   if(e.target.closest('[data-navstop]')) return navStop();
+  if(e.target.closest('[data-navedit]')) return openPlanEditor(NAV.planId);   // עריכה תוך כדי רכיבה (7.12.2026)
   if(e.target.closest('[data-gomeet2]')) return navToMeet();
   if(e.target.closest('[data-gohome]')){ const me = myPos(); const r = me && ל.routeHome(G, me.lat, me.lon, ropts()); if(r) navStartR(r, 'חזרה לרכבל 83'); }
 };
@@ -3023,14 +3025,17 @@ gestures(EV, {draw: () => edDraw(true), tap: (x, y) => {
   const h = hitTest(EV, x, y, {});
   if(!h || h.kind !== 'el') return;
   // אופניים (בקשת נדב 7.12.2026): לחיצה על הקו האחרון חותכת, מחוץ לחלק שנבחר בוחרת את החצי השני, וקו שנכנסים אליו באמצע מתפצל לפי הצד שלוחצים
-  const r = ל.planTap(G, PE.els, h.id, toLL(EV, x, y), ropts()); if(!r) return;
-  peDo(r.t, r.el, r.els); navigator.vibrate?.(15);
+  // הוספה באמצע (בקשת נדב 7.12.2026): PE.at = המקום שמוסיפים בו (null = בסוף). הלחיצה עובדת על מה שלפניו, ומה שאחריו נשאר
+  const at = PE.at ?? PE.els.length, head = PE.els.slice(0, at), tail = PE.els.slice(at);
+  const r = ל.planTap(G, head, h.id, toLL(EV, x, y), ropts()); if(!r) return;
+  if(tail.length) PE.at = r.els.length;
+  peDo(r.t, r.el, [...r.els, ...tail], r.els.length - 1); navigator.vibrate?.(15);
 }});
 /** כל פעולה בעורך נרשמת (הוספה, חיתוך, צד שני, סיבוב, ניקוי). ✕ על פעולה = "הקודם": חוזרים למצב שלפניה */
-function peDo(t, el, els){ PE.hist.push({t, el, els: [...els], idx: els.length - 1}); PE.els = [...els]; PE.sel = PE.els.length - 1; peRender(); }
+function peDo(t, el, els, idx){ idx = idx ?? els.length - 1; PE.hist.push({t, el, els: [...els], idx, mid: idx < els.length - 1}); PE.els = [...els]; PE.sel = idx; if(t === 'loop' || t === 'clear') PE.at = null; peRender(); }
 function peBack(j){
   const old = {hist: PE.hist.slice(), els: PE.els.slice()};
-  PE.hist = PE.hist.slice(0, j); PE.els = j ? [...PE.hist[j - 1].els] : []; PE.sel = PE.els.length - 1; peRender();
+  PE.hist = PE.hist.slice(0, j); PE.els = j ? [...PE.hist[j - 1].els] : []; PE.sel = PE.els.length - 1; if(PE.at != null && PE.at > PE.els.length) PE.at = null; peRender();
   if(old.hist.length - j > 1) toast(`בוטלו ${old.hist.length - j} פעולות`, {undo: () => { PE.hist = old.hist; PE.els = old.els; PE.sel = PE.els.length - 1; peRender(); }});
 }
 const PE_IC = {add: '➕', cut: '✂️', side: '↔️', loop: '🔄', clear: '🧹'}, PE_HE = {add: '', cut: 'חיתוך: ', side: 'הצד השני: ', loop: 'סיבוב אוטומטי', clear: 'ניקוי'};
@@ -3043,7 +3048,7 @@ function edDraw(now){
 }
 function openPlanEditor(id){
   const p = live(D.plans).find(x => x.id === id); if(!p) return;
-  PE = {p, els: [...(p.els || [])], day: p.day || '', sel: (p.els || []).length - 1, hist: (p.els || []).map((it, i) => ({t: 'add', el: ל.planEl(it), els: p.els.slice(0, i + 1), idx: i}))};
+  PE = {p, at: null, els: [...(p.els || [])], day: p.day || '', sel: (p.els || []).length - 1, hist: (p.els || []).map((it, i) => ({t: 'add', el: ל.planEl(it), els: p.els.slice(0, i + 1), idx: i}))};
   $('pe-h').textContent = p.name;
   $('pe-day').innerHTML = '<option value="">בלי</option>' + ל.TRIP.days.map(d => `<option value="${d}"${d === PE.day ? ' selected' : ''}>${esc(dayLetter(d))} · ${esc(dayShort(d))}</option>`).join('');
   $('dlg-plan').showModal();
@@ -3065,8 +3070,10 @@ function peRender(){
   if(PE.sel >= PE.els.length) PE.sel = PE.els.length - 1;
   $('pe-diff').innerHTML = [[2, 'כחול ואדום'], [3, 'כולל שחור']].map(([v, n]) => `<button type="button" data-df="${v}" class="${+pref('maxDiff') === v || (v === 2 && +pref('maxDiff') < 2) ? 'on' : ''}">${n}</button>`).join('');
   const x = PE.els[PE.sel] != null && G.el(PE.els[PE.sel]);
-  $('pe-cur').innerHTML = x ? `${diffBadge(x)}<span class="n"><b>${PE.sel + 1}. ${esc(ל.elName(x))}</b><span class="muted">${elInfo(x)}</span></span>${PE.sel === PE.els.length - 1 ? '<button class="btn" type="button" data-pe="undo">↶ ביטול האחרון</button>' : ''}`
-    : '<span class="n">👆 לוחצים על שבילים ורחובות במפה, לפי הסדר. לחיצה נוספת על האחרון: חיתוך במקום שלוחצים. חיבורים קצרים נכנסים לבד.</span>';
+  if(PE.at != null && PE.at >= PE.els.length) PE.at = null;
+  const atEl = PE.at != null && PE.at > 0 && G.el(PE.els[PE.at - 1]);
+  $('pe-cur').innerHTML = (PE.at != null ? `<div class="ed-at">📍 מוסיפים ${PE.at ? `אחרי <b>${PE.at}. ${esc(atEl ? ל.elName(atEl) : '')}</b>` : '<b>בהתחלה</b>'} <button class="btn" type="button" data-pe="atend">לסוף ⏭</button></div>` : '') + (x ? `${diffBadge(x)}<span class="n"><b>${PE.sel + 1}. ${esc(ל.elName(x))}</b><span class="muted">${elInfo(x)}</span></span>${PE.sel === PE.els.length - 1 ? '<button class="btn" type="button" data-pe="undo">↶ ביטול האחרון</button>' : ''}`
+    : '<span class="n">👆 לוחצים על שבילים ורחובות במפה, לפי הסדר. לחיצה נוספת על האחרון: חיתוך במקום שלוחצים. חיבורים קצרים נכנסים לבד.</span>');
   $('pe-sum').innerHTML = PE.els.length ? `${s.valid ? '✅' : '⚠️'} ${bdi(km(s.dist) + ' ק״מ')} · ↓ ${bdi(s.down.toLocaleString() + ' מ׳')} · ⏱ ${bdi(Math.round(s.sec / 60) + ' דק׳')} · ${s.lifts} רכבלים${s.loop ? ' · 🔄 מעגלי' : ''}${s.area ? ' · ' + esc(s.area) : ''}` : '';
   // רשימת הפעולות (כל פעולה, לא רק שבילים). ✕ = חזרה למצב שלפני הפעולה
   const lastFor = new Map(); PE.hist.forEach((h, j) => lastFor.set(h.idx, j));
@@ -3074,16 +3081,18 @@ function peRender(){
     const y = h.el && G.el(h.el), it = h.els[h.idx], leg = j === PE.hist.length - 1 || lastFor.get(h.idx) === j ? c.legs[h.idx] : null;
     const used = leg ? leg.edges.reduce((t, k) => t + G.edges[k].len, 0) : 0, pr = lastFor.get(h.idx) === j && PE.els[h.idx] === it ? bad.get(h.idx) : null;
     const lk = (used ? `<span class="lk">${bdi(km(used) + ' ק״מ')}${it && String(it).includes('~') ? ' · קטע מהקו' : ''}</span>` : '') + (leg?.link?.length ? `<span class="lk">🔗 חיבור ${bdi(Math.round(leg.link.reduce((t, k) => t + G.edges[k].len, 0)) + ' מ׳')}</span>` : '');
-    return `<li class="${pr ? 'bad' : ''}${j === PE.hist.length - 1 ? ' sel' : ''}" data-hi="${j}"><span>${j + 1}.</span><span>${PE_IC[h.t] || '•'}</span><span class="n">${esc(PE_HE[h.t] || '')}${y ? esc(ל.elName(y)) : ''}${lk}${pr ? `<br><small style="color:var(--bad)">${esc(pr.text)}</small>` : ''}</span>
+    return `<li class="${pr ? 'bad' : ''}${j === PE.hist.length - 1 ? ' sel' : ''}" data-hi="${j}"><span>${j + 1}.</span><span>${PE_IC[h.t] || '•'}</span><span class="n">${esc(PE_HE[h.t] || '')}${h.mid ? '<small class="muted">(באמצע) </small>' : ''}${y ? esc(ל.elName(y)) : ''}${lk}${pr ? `<br><small style="color:var(--bad)">${esc(pr.text)}</small>` : ''}</span>
     <button type="button" data-pe="back:${j}" aria-label="ביטול הפעולה (חזרה למצב שלפניה)">✕</button></li>`; }).join('');
   edDraw();
 }
 $('pe-diff').onclick = e => { const b = e.target.closest('[data-df]'); if(b){ setPref('maxDiff', +b.dataset.df); peRender(); } };
 $('dlg-plan').querySelector('.ed-zoom').onclick = e => { const b = e.target.closest('[data-ez]'); if(!b) return; viewFit(EV); zoomAt(EV, b.dataset.ez === 'in' ? 1.6 : .625, EV.W / 2, EV.H / 2); edDraw(); };
-$('pe-cur').onclick = e => { if(e.target.closest('[data-pe="undo"]') && PE.hist.length) peBack(PE.hist.length - 1); };
+$('pe-cur').onclick = e => { if(e.target.closest('[data-pe="atend"]')){ PE.at = null; PE.sel = PE.els.length - 1; return peRender(); } if(e.target.closest('[data-pe="undo"]') && PE.hist.length) peBack(PE.hist.length - 1); };
 $('pe-list').onclick = e => {
   const b = e.target.closest('[data-pe]');
-  if(!b){ const li = e.target.closest('[data-hi]'); if(li){ const h = PE.hist[+li.dataset.hi]; if(h?.el) edFocus(h.el); } return; }
+  if(!b){ const li = e.target.closest('[data-hi]'); if(li){ const h = PE.hist[+li.dataset.hi]; if(!h) return; if(h.el) edFocus(h.el);
+    // לחיצה על שלב ברשימה: מה שבוחרים עכשיו נכנס אחריו (הוספה באמצע)
+    const i = Math.min(h.idx, PE.els.length - 1); PE.at = i + 1 < PE.els.length ? i + 1 : null; PE.sel = i; peRender(); } return; }
   const [k, si] = b.dataset.pe.split(':');
   if(k === 'back') peBack(+si);
 };
@@ -3111,6 +3120,8 @@ $('pe-save').onclick = () => {
   // תוכנית ליום: נקשרת לפעילויות הרכיבה של אותו יום שעוד אין להן תוכנית
   if(day) for(const a of ל.dayActs(D.sched, day)) if(a.kind === 'ski' && !a.plan) recs.push(Object.assign({}, a, {plan: p.id}));
   savePlans([p]); if(recs.length) saveSched(recs);
+  // עריכה תוך כדי ניווט: ממשיכים מהמקום שבו אני, לפי התוכנית המעודכנת
+  if(NAV && NAV.planId === p.id){ NAV.compiled = ל.planCompile(G, p.els, ropts()); NAV.st = ל.navStart(NAV.compiled); NAV.view = null; navTick(); renderMap(); mapDraw(); }
   $('dlg-plan').close(); PE = null; toast('✓ נשמר' + (recs.length ? ' ושויך ל' + dayLetter(day) : ''));
 };
 
