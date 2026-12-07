@@ -554,6 +554,8 @@ function buildGraph(map, opts) {
         // אופניים: כל שביל בשני הכיוונים, חוץ מחד-סטרי לאופניים
         if (x.d === 'bike' || x.d === 'free' || x.d === 'road' || x.d === 'street' ? !x.oneway : x.d === 'connection' ? slope <= 0.12 : (!x.oneway && drop < 25))
           addEdge(Object.assign({kind: 'piste', from: to, to: from, sec: len / ((x.d === 'connection' && drop >= 10 ? 4 : SKI_KMH[x.d] || 20) / 3.6), d: x.d, rev: true}, part, {g: [...g].reverse()}));
+        // רחוב חד-סטרי נגד הכיוון: הליכה עם האופניים על המדרכה (5 קמ״ש). הניווט כמעט לא בוחר בזה, אבל תוכנית שנבחרה ביד לא נתקעת (7.12.2026)
+        else if (x.d === 'road' && x.oneway) addEdge(Object.assign({kind: 'piste', from: to, to: from, sec: len / (5 / 3.6), d: x.d, rev: true, against: true}, part, {g: [...g].reverse()}));
       }
     }
   }
@@ -666,9 +668,9 @@ function steps(G, eids) {
   const out = [];
   for (const i of eids) {
     const e = G.edges[i], last = out[out.length - 1];
-    if (last && last.el === e.el && last.kind === e.kind) { last.len += e.len; last.sec += e.sec; last.edges.push(i); continue; }
+    if (last && last.el === e.el && last.kind === e.kind && !!last.against === !!e.against) { last.len += e.len; last.sec += e.sec; last.edges.push(i); continue; }
     const x = e.el ? G.el(e.el) : null;
-    out.push({el: e.el, kind: e.kind, name: elName(x, e.kind), len: e.len, sec: e.sec, edges: [i], down: e.kind === 'lift' && !e.up});
+    out.push({el: e.el, kind: e.kind, name: (e.against ? '🚶 הליכה עם האופניים (חד-סטרי): ' : '') + elName(x, e.kind), len: e.len, sec: e.sec, edges: [i], down: e.kind === 'lift' && !e.up, against: !!e.against});
   }
   return out;
 }
@@ -810,7 +812,16 @@ function planCompile(G, els, o) {
     if (!x.t && DIFF[x.d] > (o?.maxDiff ?? 3)) problems.push({i: k, text: 'קשה מהרמה שנבחרה'});
     const entries = entryNodes(G, el);
     let link = null;
-    if (cur == null) cur = es.filter(e => !e.rev).sort((a, b) => a.part - b.part)[0].from;
+    if (cur == null) {
+      // התחלה: קו דו-כיווני מתחיל מהקצה שממנו רוכבים יותר בקו עד שמתפצלים לבא (או מתחילתו, כשאין בא)
+      const ch = elChain(G, el);
+      cur = ch.nodes[0];
+      if (els[k + 1] && !x.oneway && ch.nodes.length > 2) {
+        const nx = new Set(entryNodes(G, els[k + 1])), alongTo = st => { const idx = st === ch.nodes[0] ? ch.nodes : [...ch.nodes].reverse(); const i = idx.findIndex((v, j) => j > 0 && nx.has(v)); return i < 0 ? -1 : i; };
+        const a = alongTo(ch.nodes[0]), b = alongTo(ch.nodes[ch.nodes.length - 1]);
+        if (b > a) cur = ch.nodes[ch.nodes.length - 1];
+      }
+    }
     else if (!entries.includes(cur)) {
       const R = linkReach(G, entries, o), w = R.has(cur) ? linkPathFrom(R, cur, G) : null;
       if (w && w.length) { link = w; cur = G.edges[w[w.length - 1]].to; }
@@ -846,7 +857,8 @@ function planCompile(G, els, o) {
       const rides = v => G.nodes[entryOf(v)].out.some(i => G.edges[i].el === nx);
       const cands = reach.filter(v => canExit(v) && R.has(v));
       const tier = v => R.get(v).len <= 30 ? 0 : 1;
-      goal = cands.filter(rides).sort((a, b) => tier(a) - tier(b) || D.get(b) - D.get(a))[0]
+      // אופניים (בקשת נדב 7.12.2026): יוצאים בצומת הראשון שממנו מתפצלים לבא, ולא ממשיכים עד סוף הקו (בסקי: האחרון)
+      goal = cands.filter(rides).sort((a, b) => tier(a) - tier(b) || D.get(a) - D.get(b))[0]
         ?? cands.sort((a, b) => (D.get(a) + R.get(a).len / 4) - (D.get(b) + R.get(b).len / 4))[0] ?? null;
     }
     if (goal == null) {
