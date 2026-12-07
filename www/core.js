@@ -447,15 +447,16 @@ const warmPlans = custom => mergeById(WARM_PLANS, custom).filter(p => !p.deleted
 /* ---------- מפה וגרף ----------
    map: SKI_MAP מ"מפה.js": pistes [{id, n, r, d, g, poly, oneway, sr, e, len, a}], lifts [{id, n, r, t, g, dur, both, e, len, a}].
    הגרף: צמתים (קצוות וחיבורים) וקשתות מכוונות: מסלול מלמעלה למטה, רכבל מלמטה למעלה. */
-const DIFF = {bike: 0, free: 0, street: 0, novice: 0, easy: 1, intermediate: 2, advanced: 3, expert: 3, freeride: 4, unknown: 2, connection: 1};
-const DIFF_NAME = {street: 'קטע ברחוב', bike: 'שביל אופניים', free: 'שביל חופשי (עפר, פארק, מדרכה)', novice: 'ירוק', easy: 'כחול', intermediate: 'אדום', advanced: 'שחור', expert: 'שחור', freeride: 'אוף-פיסט', unknown: 'לא ידוע', connection: 'חיבור'};
+const DIFF = {bike: 0, free: 0, road: 0, street: 0, novice: 0, easy: 1, intermediate: 2, advanced: 3, expert: 3, freeride: 4, unknown: 2, connection: 1};
+const DIFF_NAME = {road: 'רחוב', street: 'קטע ברחוב', bike: 'שביל אופניים', free: 'שביל חופשי (עפר, פארק, מדרכה)', novice: 'ירוק', easy: 'כחול', intermediate: 'אדום', advanced: 'שחור', expert: 'שחור', freeride: 'אוף-פיסט', unknown: 'לא ידוע', connection: 'חיבור'};
 // אופניים (בקשת נדב 7.12.2026): ירוק לכל שביל אופניים, ירוק בהיר למקומות חופשיים יותר
-const DIFF_COLOR = {street: '#78909C', bike: '#2E7D32', free: '#9CCC65', novice: '#2e7d32', easy: '#1565c0', intermediate: '#d32f2f', advanced: '#212121', expert: '#212121', freeride: '#ef6c00', unknown: '#757575', connection: '#9e9e9e'};
+const DIFF_COLOR = {road: '#90A4AE', street: '#78909C', bike: '#2E7D32', free: '#9CCC65', novice: '#2e7d32', easy: '#1565c0', intermediate: '#d32f2f', advanced: '#212121', expert: '#212121', freeride: '#ef6c00', unknown: '#757575', connection: '#9e9e9e'};
 const LIFT_NAME = {gondola: 'גונדולה', cable_car: 'רכבל', chair_lift: 'רכסל', mixed_lift: 'רכבל משולב', platter: 'מעלית צלחת',
   't-bar': 'מעלית T', drag_lift: 'מעלית גרירה', rope_tow: 'חבל גרירה', magic_carpet: 'מסוע', funicular: 'רכבת הרים'};
 const LIFT_MS = {gondola: 5, cable_car: 8, chair_lift: 3.5, mixed_lift: 5, platter: 3, 't-bar': 3, drag_lift: 3, rope_tow: 2, magic_carpet: 0.8, funicular: 6};
-const SKI_KMH = {street: 11, bike: 18, free: 13, novice: 14, easy: 20, intermediate: 24, advanced: 22, expert: 22, freeride: 15, unknown: 20, connection: 12};
-const GRAPH_DEF = {snap: 30, join: 70, walk: 120, wait: 180, climb: 60, townWalk: 600};   // wait: המתנה לרכבל בשניות
+const SKI_KMH = {road: 12, street: 11, bike: 18, free: 13, novice: 14, easy: 20, intermediate: 24, advanced: 22, expert: 22, freeride: 15, unknown: 20, connection: 12};
+// אופניים (7.12.2026): צמתים מסומנים בנתונים, ולכן איחוד וחיבור רק במרחק קטן (רחובות צפופים), והליכה רק לפער קטן בנתונים
+const GRAPH_DEF = {snap: 0, join: 0, walk: 0, wait: 180, climb: 60, townWalk: 0};
 
 /** זמן נסיעה ברכבל (שניות) */
 function liftSec(l) {
@@ -472,16 +473,16 @@ function buildGraph(map, opts) {
   const hAt = (x, along) => { const L = x.len || lineLen(x.g) || 1, e = x.e || [0, 0]; return e[0] + (e[1] - e[0]) * clamp(along / L, 0, 1); };
   const ins = new Map(els.map(x => [x.id, []]));
   const pistesOnly = els.filter(x => !x.t);
-  const cell = 0.002, key = (la, lo) => Math.floor(la / cell) + ',' + Math.floor(lo / cell);
+  const cell = o.join > 30 ? 0.002 : 0.0005, key = (la, lo) => Math.floor(la / cell) * 1e6 + Math.floor(lo / cell);   // מספר ולא מחרוזת: מהיר יותר עם הרבה רחובות
   const segGrid = new Map();
-  for (const y of pistesOnly) for (let i = 0; i < y.g.length - 1; i++) {
+  if (o.join > 0) for (const y of pistesOnly) for (let i = 0; i < y.g.length - 1; i++) {
     const ks = new Set([key(y.g[i][0], y.g[i][1]), key(y.g[i + 1][0], y.g[i + 1][1])]);
     for (const k of ks) (segGrid.get(k) || segGrid.set(k, []).get(k)).push([y, i]);
   }
-  for (const x of els) for (const end of [0, x.g.length - 1]) {
+  if (o.join > 0) for (const x of els) for (const end of [0, x.g.length - 1]) {
     const p = x.g[end], hp = (x.e || [0, 0])[end ? 1 : 0];
     const a0 = Math.floor(p[0] / cell), b0 = Math.floor(p[1] / cell), seen = new Map();
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [y, si] of segGrid.get((a0 + i) + ',' + (b0 + j)) || []) {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [y, si] of segGrid.get((a0 + i) * 1e6 + (b0 + j)) || []) {
       if (y === x) continue;
       const r = nearOnLine([y.g[si], y.g[si + 1]], p[0], p[1]);
       if (r.d > o.join) continue;
@@ -499,10 +500,11 @@ function buildGraph(map, opts) {
   }
   const geo = new Map(), cuts = new Map();
   for (const x of els) {
-    const add = ins.get(x.id).sort((a, b) => a.i - b.i || a.f - b.f), g = [], cs = new Set([0]);
+    const add = ins.get(x.id).sort((a, b) => a.i - b.i || a.f - b.f), g = [], cs = new Set([0]), J = new Set(x.j || []);
     let k = 0;
     for (let i = 0; i < x.g.length; i++) {
       g.push(x.g[i]);
+      if (J.has(i)) cs.add(g.length - 1);   // אופניים: צומת מסומן בנתונים (מפגש עם רחוב או שביל אחר, גם באמצע הקו)
       while (k < add.length && add[k].i === i) {
         const q = add[k++];
         if (q.f < 0.02) { cs.add(g.length - 1); continue; }
@@ -515,15 +517,17 @@ function buildGraph(map, opts) {
   }
   // 2. צמתים: איחוד נקודות קרובות (snap)
   const nodes = [], nodeGrid = new Map();
+  const exact = new Map();   // אופניים (snap 0): צומת = אותה נקודה בדיוק (הצמתים המשותפים של OSM)
   const nodeAt = p => {
+    if (!o.snap) { const k = Math.round(p[0] * 1e6) * 1e8 + Math.round(p[1] * 1e6); let id = exact.get(k); if (id == null) { id = nodes.length; nodes.push({id, lat: p[0], lon: p[1], out: [], in: []}); exact.set(k, id); } return id; }
     const a = Math.floor(p[0] / cell), b = Math.floor(p[1] / cell);
     let best = null, bd = o.snap;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
-      for (const n of nodeGrid.get((a + i) + ',' + (b + j)) || []) { const d = dist(p, [n.lat, n.lon]); if (d <= bd) { bd = d; best = n; } }
+      for (const n of nodeGrid.get((a + i) * 1e6 + (b + j)) || []) { const d = dist(p, [n.lat, n.lon]); if (d <= bd) { bd = d; best = n; } }
     if (best) return best.id;
     const n = {id: nodes.length, lat: p[0], lon: p[1], out: [], in: []};
     nodes.push(n);
-    const k = a + ',' + b;
+    const k = a * 1e6 + b;
     (nodeGrid.get(k) || nodeGrid.set(k, []).get(k)).push(n);
     return n.id;
   };
@@ -548,12 +552,13 @@ function buildGraph(map, opts) {
         // כיוון הפוך: מסלול דו-כיווני ושטוח, או דרך חיבור בשיפוע עדין (עד 12%) שאפשר לעלות בה בהחלקה/הליכה (4 קמ"ש)
         const drop = Math.abs((x.e?.[0] ?? 0) - (x.e?.[1] ?? 0)), slope = drop / (x.len || len || 1);
         // אופניים: כל שביל בשני הכיוונים, חוץ מחד-סטרי לאופניים
-        if (x.d === 'bike' || x.d === 'free' || x.d === 'street' ? !x.oneway : x.d === 'connection' ? slope <= 0.12 : (!x.oneway && drop < 25))
+        if (x.d === 'bike' || x.d === 'free' || x.d === 'road' || x.d === 'street' ? !x.oneway : x.d === 'connection' ? slope <= 0.12 : (!x.oneway && drop < 25))
           addEdge(Object.assign({kind: 'piste', from: to, to: from, sec: len / ((x.d === 'connection' && drop >= 10 ? 4 : SKI_KMH[x.d] || 20) / 3.6), d: x.d, rev: true}, part, {g: [...g].reverse()}));
       }
     }
   }
-  // 4. הליכה קצרה בין צמתים קרובים שלא מחוברים (תחנה עליונה ↔ תחילת מסלול).
+  // 4. הליכה קצרה בין צמתים קרובים שלא מחוברים (תחנה עליונה ↔ תחילת מסלול). אופניים: walk 0, לא צריך
+  if (o.walk > 0) {
   //    עד 80 מ׳ תמיד. 80 עד o.walk מ׳ (דקה וחצי) רק בשטח כמעט שטוח (הפרש גובה עד 12 מ׳), כדי לא "ללכת" במורד מדרון
   const nodeH = new Map();
   for (const e of edges) {
@@ -564,17 +569,18 @@ function buildGraph(map, opts) {
   }
   for (const n of nodes) {
     const a = Math.floor(n.lat / cell), b = Math.floor(n.lon / cell);
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of nodeGrid.get((a + i) + ',' + (b + j)) || []) {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of nodeGrid.get((a + i) * 1e6 + (b + j)) || []) {
       if (m.id <= n.id) continue;
       const d = dist([n.lat, n.lon], [m.lat, m.lon]);
       // כל כיוון בנפרד: קשת קיימת מ-n ל-m לא אומרת שאפשר לחזור מ-m ל-n. וגם צמתים קרובים מ-snap שלא אוחדו מקבלים הליכה (סריקה 6.12.2026)
       const has = (u, w) => u.out.some(i => edges[i].to === w.id);
-      const flat = d <= 80 || (nodeH.has(n.id) && nodeH.has(m.id) && Math.abs(nodeH.get(n.id) - nodeH.get(m.id)) <= 12);
+      const flat = d <= Math.min(80, o.walk) || (nodeH.has(n.id) && nodeH.has(m.id) && Math.abs(nodeH.get(n.id) - nodeH.get(m.id)) <= 12);
       if (d > 0 && d <= o.walk && flat) {
         if (!has(n, m)) addEdge({kind: 'walk', from: n.id, to: m.id, sec: d / 0.8, len: d, g: [[n.lat, n.lon], [m.lat, m.lon]], el: ''});
         if (!has(m, n)) addEdge({kind: 'walk', from: m.id, to: n.id, sec: d / 0.8, len: d, g: [[m.lat, m.lon], [n.lat, n.lon]], el: ''});
       }
     }
+  }
   }
   // 5. מסלול שנגמר בתוך כפר בלי המשך במפה (למשל Plan de Tieja, La Poza, Dantercëpies התחתון): הליכה בכפר
   //    עד o.townWalk מ׳ לצומת הקרוב שממנו אפשר לחזור לרשת. בלי זה אין דרך חזרה משם (בדיקת המסלולים, 6.12.2026)
@@ -1042,7 +1048,7 @@ function statusMap(records, now) {
   return out;
 }
 /** אזורים: רק Seiser Alm + Val Gardena בסקי פס המקומי (Val Gardena–Alpe di Siusi), השאר ב-Dolomiti Superski */
-function needsSuperski(map, x) { return map.areas[x.a]?.pass !== 'local'; }
+function needsSuperski(map, x) { return false; }   // אופניים: אין כרטיסים
 /** חיפוש מסלול או רכבל לפי שם או מספר */
 function searchMap(map, q, limit) {
   q = String(q || '').trim().toLowerCase();
@@ -1738,7 +1744,7 @@ function nameHe(name) {
 
 /* --- הגדרות הסקי (בתוך מסך ההגדרות של התבנית). הערך: D.config[k] ?? def --- */
 const SKI_PREFS = [
-  {k: 'offline', label: 'ללא אינטרנט', type: 'toggle', def: false, note: 'ה-GPS, המפה, הניווט וההקלטה עובדים כרגיל. לא נשלח ולא מתקבל כלום: בלי שיתוף מיקום, קבוצה, מזג אוויר ומפה טופוגרפית'},
+  {k: 'offline', label: 'ללא אינטרנט', type: 'toggle', def: false, note: 'ה-GPS, המפה, הניווט והרכיבה עובדים כרגיל. לא נשלח ולא מתקבל כלום: בלי מזג אוויר, חיפוש כתובת ורקע מפה'},
   {k: 'power', label: 'עדכונים בזמן אמת', type: 'choice', def: 'normal', options: [['precise', 'מדויק'], ['normal', 'רגיל'], ['saver', 'חיסכון בסוללה']]},
   {k: 'pass', label: 'סקי פס', type: 'choice', def: 'local', options: [['local', 'Val Gardena – Alpe di Siusi'], ['superski', 'Dolomiti Superski']]},
   {k: 'maxDiff', label: 'רמה מקסימלית בתכנון', type: 'choice', def: 3, options: [[1, 'כחול'], [2, 'אדום'], [3, 'שחור']]},
@@ -1922,6 +1928,47 @@ function geocodeParse(j) {
 function poiKinds(config) {
   return new Set([['water', 'poiWater'], ['rental', 'poiRental'], ['repair', 'poiRepair'], ['shop', 'poiShop']].filter(([, k]) => skiPref(config, k)).map(([x]) => x));
 }
+/** סיכום רכיבה בקטעים (בקשת נדב 7.12.2026). mode: {km: 5} קטע כל 5 ק״מ (האחרון חלקי), או {parts: 4 | 2} רבעים/חצאים של זמן הרכיבה.
+ *  לכל קטע: d מטרים, ms זמן כולל, move זמן בתנועה, avg קמ״ש (בתנועה), max קמ״ש (חלון של 8 שניות), up עלייה במטרים */
+function rideSplits(points, mode) {
+  const P = cleanTrack(points);
+  if (P.length < 2) return [];
+  const n = P.length, cum = [0], vmax = [0];
+  for (let i = 1; i < n; i++) cum.push(cum[i - 1] + hav(P[i - 1].lat, P[i - 1].lon, P[i].lat, P[i].lon));
+  let j = 0;
+  for (let i = 1; i < n; i++) {
+    while (j < i - 1 && P[i].t - P[j + 1].t >= 8000) j++;
+    const dt = (P[i].t - P[j].t) / 1000;
+    vmax.push(dt >= 4 ? Math.min(80, (cum[i] - cum[j]) / dt * 3.6) : 0);
+  }
+  const T0 = P[0].t, T = P[n - 1].t - T0;
+  const key = i => mode && mode.km ? Math.floor(cum[i - 1] / (mode.km * 1000)) : Math.min(mode.parts - 1, Math.floor((P[i - 1].t - T0) / (T || 1) * mode.parts));
+  const out = [];
+  let lastAlt = null;
+  for (let i = 1; i < n; i++) {
+    const k = key(i);
+    while (out.length <= k) out.push({i: out.length, d: 0, ms: 0, move: 0, max: 0, up: 0, t0: P[i - 1].t, t1: P[i - 1].t});
+    const s = out[k], d = cum[i] - cum[i - 1], dt = P[i].t - P[i - 1].t;
+    s.d += d; s.ms += dt; s.t1 = P[i].t;
+    if (dt > 0 && dt < 60000 && d / (dt / 1000) >= 1) s.move += dt;
+    s.max = Math.max(s.max, vmax[i]);
+    const a = P[i].alt;
+    if (a != null && isFinite(a)) { if (lastAlt == null) lastAlt = a; else if (a - lastAlt >= 3) { s.up += a - lastAlt; lastAlt = a; } else if (lastAlt - a >= 3) lastAlt = a; }
+  }
+  return out.filter(s => s.ms > 0 || s.d > 0).map(s => Object.assign(s, {d: Math.round(s.d), up: Math.round(s.up), avg: s.move ? s.d / (s.move / 1000) * 3.6 : 0, max: Math.round(s.max * 10) / 10}));
+}
+/** היסטוריה (אופניים): סיכום כל הרכיבות ולפי שבוע (מיום ראשון). rides: [{day, dist, sec}] */
+function ridesHistory(rides) {
+  const R = (rides || []).filter(r => r && r.day && r.sec > 0);
+  const wk = d => addDays(d, -new Date(d + 'T12:00:00Z').getUTCDay());
+  const weeks = new Map();
+  for (const r of R) { const k = wk(r.day), w = weeks.get(k) || {week: k, n: 0, dist: 0, sec: 0}; w.n++; w.dist += r.dist || 0; w.sec += r.sec; weeks.set(k, w); }
+  const dist = R.reduce((t, r) => t + (r.dist || 0), 0), sec = R.reduce((t, r) => t + r.sec, 0);
+  return {n: R.length, dist, sec, avg: sec ? dist / sec * 3.6 : 0, longest: R.reduce((b, r) => !b || (r.dist || 0) > (b.dist || 0) ? r : b, null),
+    weeks: [...weeks.values()].sort((a, b) => a.week < b.week ? 1 : -1)};
+}
+/** סיכום של רכיבה שלמה: אותו חישוב כקטע אחד */
+function rideSummary(points) { return rideSplits(points, {parts: 1})[0] || null; }
 function cropRect(w, h, z, fx, fy) {
   const s = Math.min(w, h) / Math.max(1, z || 1);
   return {sx: Math.round(clamp((fx ?? .5) * w - s / 2, 0, w - s)), sy: Math.round(clamp((fy ?? .5) * h - s / 2, 0, h - s)), s: Math.round(s)};
@@ -1946,6 +1993,6 @@ return {
   WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, NAME_HE, nameHe, SKI_PREFS, skiPref, routeOpts, POWER, netAllowed, powerPlan,
   meetMark, meetActive, meetCancel, tripSummary,
   DOC_CATS, DOC_MAX, DOC_MIME, docExt, docMime, docIsImage, docGuessCat, docTitle, docNew, docFileName, docsView, actDocs, sizeText,
-  PLACE_ICONS, placeNew, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
+  PLACE_ICONS, placeNew, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
 };
 });
