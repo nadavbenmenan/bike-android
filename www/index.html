@@ -475,7 +475,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 5;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 6;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -2018,9 +2018,10 @@ function drawMap(v, o){
       draw(T.next, [], {w: lw + 1.5, a: .8, glow: 6, arr: 8});
       draw(T.cur, sp ? [[prj(sp.after), sp.e]] : [], {w: lw + 3, a: 1, glow: 14, arr: 10});
     } else {
-      const done = new Set(o.done || []);
-      draw(o.route.filter(i => done.has(i)), [], {w: Math.max(1.6, lw * .6), a: .45, grey: true});
-      draw(o.route.filter(i => !done.has(i)), [], {w: lw + 2, a: 1, glow: 9, arr: 9});
+      // מה שכבר נרכב: לפי המקום בתוכנית, כך שמקטע שעוברים בו פעמיים נצבע בכל פעם בנפרד
+      const dk = new Set(o.doneK || []), done = new Set(o.done || []), isDone = (i, k) => o.doneK ? dk.has(k) : done.has(i);
+      draw(o.route.filter(isDone), [], {w: Math.max(1.6, lw * .6), a: .45, grey: true});
+      draw(o.route.filter((i, k) => !isDone(i, k)), [], {w: lw + 2, a: 1, glow: 9, arr: 9});
       // מספר לכל שלב, בתחילתו
       if(!o.tiers && v.z >= 12.5){ let n = 0;
         for(const st of ל.steps(G, o.route)){ if(st.kind === 'walk') continue; n++;
@@ -2213,7 +2214,7 @@ const mapOpts = () => {
   const pc = plan ? planCompiled(plan) : null;
   return {
     sel: mapSel, selEdges: selPart(), point: mapPoint, pick: meetPick, meet: meetPick ? null : ל.meetActive(grp('meet'), Date.now()), me: myPos() && Object.assign({}, myPos(), {st: liveSt}), friends: friendsLive(),
-    route: NAV ? NAV.compiled.edges : pc ? pc.edges : null, done: NAV ? NAV.st.done : null,
+    route: NAV ? NAV.compiled.edges : pc ? pc.edges : null, done: NAV ? NAV.st.done : null, doneK: NAV ? NAV.st.doneK || [] : null,
     tiers: NAV && NAV.view ? ל.navTiers(G, NAV.compiled.edges, NAV.view.k, NAV.view.along) : null,
     track: replay ? replay.lines : null, replay: replay?.at || null,
   };

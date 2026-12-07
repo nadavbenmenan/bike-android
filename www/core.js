@@ -554,8 +554,8 @@ function buildGraph(map, opts) {
         // אופניים: כל שביל בשני הכיוונים, חוץ מחד-סטרי לאופניים
         if (x.d === 'bike' || x.d === 'free' || x.d === 'road' || x.d === 'street' ? !x.oneway : x.d === 'connection' ? slope <= 0.12 : (!x.oneway && drop < 25))
           addEdge(Object.assign({kind: 'piste', from: to, to: from, sec: len / ((x.d === 'connection' && drop >= 10 ? 4 : SKI_KMH[x.d] || 20) / 3.6), d: x.d, rev: true}, part, {g: [...g].reverse()}));
-        // רחוב חד-סטרי נגד הכיוון: הליכה עם האופניים על המדרכה (5 קמ״ש). הניווט כמעט לא בוחר בזה, אבל תוכנית שנבחרה ביד לא נתקעת (7.12.2026)
-        else if (x.d === 'road' && x.oneway) addEdge(Object.assign({kind: 'piste', from: to, to: from, sec: len / (5 / 3.6), d: x.d, rev: true, against: true}, part, {g: [...g].reverse()}));
+        // רחוב חד-סטרי נגד הכיוון: מותר כשבוחרים ביד (נדב 7.12.2026), במהירות רגילה. בניווט האוטומטי יש לזה "קנס" (edgeCost) כדי שיעדיף את הכיוון
+        else if (x.d === 'road' && x.oneway) addEdge(Object.assign({kind: 'piste', from: to, to: from, sec: len / ((SKI_KMH.road || 12) / 3.6), d: x.d, rev: true, against: true}, part, {g: [...g].reverse()}));
       }
     }
   }
@@ -634,7 +634,7 @@ function edgeOk(G, e, o) {
   if (o.pass === 'local' && e.el) { const x = G.el(e.el); if (x && G.map.areas[x.a]?.pass !== 'local') return false; }
   return true;
 }
-const edgeCost = (G, e, o) => e.sec + (e.kind === 'lift' ? (o?.wait ?? G.opts.wait) : 0) + (e.kind === 'walk' ? 30 : 0);
+const edgeCost = (G, e, o) => e.sec + (e.kind === 'lift' ? (o?.wait ?? G.opts.wait) : 0) + (e.kind === 'walk' ? 30 : 0) + (e.against ? e.sec * 1.5 : 0);
 /** Dijkstra מצומת (או כמה) לכל הצמתים. back: מחשב "זמן עד היעד" על הגרף ההפוך */
 function dijkstra(G, src, o, back) {
   const n = G.nodes.length, D = new Float64Array(n).fill(Infinity), P = new Int32Array(n).fill(-1);
@@ -671,7 +671,7 @@ function steps(G, eids) {
     const e = G.edges[i], last = out[out.length - 1];
     if (last && last.el === e.el && last.kind === e.kind && !!last.against === !!e.against) { last.len += e.len; last.sec += e.sec; last.edges.push(i); continue; }
     const x = e.el ? G.el(e.el) : null;
-    out.push({el: e.el, kind: e.kind, name: (e.against ? '🚶 הליכה עם האופניים (חד-סטרי): ' : '') + elName(x, e.kind), len: e.len, sec: e.sec, edges: [i], down: e.kind === 'lift' && !e.up, against: !!e.against});
+    out.push({el: e.el, kind: e.kind, name: (e.against ? '⬅️ נגד הכיוון: ' : '') + elName(x, e.kind), len: e.len, sec: e.sec, edges: [i], down: e.kind === 'lift' && !e.up, against: !!e.against});
   }
   return out;
 }
@@ -821,7 +821,7 @@ function planCompile(G, els, o) {
       // התחלה: קו דו-כיווני מתחיל מהקצה שממנו רוכבים יותר בקו עד שמתפצלים לבא (או מתחילתו, כשאין בא)
       const ch = elChain(G, el);
       cur = ch.nodes[0];
-      if (els[k + 1] && !x.oneway && ch.nodes.length > 2) {
+      if (els[k + 1] && (!x.oneway || x.d === 'road') && ch.nodes.length > 2) {
         const nx = new Set(entryNodes(G, els[k + 1])), alongTo = st => { const idx = st === ch.nodes[0] ? ch.nodes : [...ch.nodes].reverse(); const i = idx.findIndex((v, j) => j > 0 && nx.has(v)); return i < 0 ? -1 : i; };
         const a = alongTo(ch.nodes[0]), b = alongTo(ch.nodes[ch.nodes.length - 1]);
         if (b > a) cur = ch.nodes[ch.nodes.length - 1];
@@ -917,7 +917,7 @@ function planTap(G, els, el, at, o) {
   ch.edges.forEach((i, j) => { const d = nearOnLine(G.edges[i].g, at[0], at[1]).d; if (d < bd) { bd = d; ti = j; } });
   const nearNode = () => { let b = null; ch.nodes.forEach((v, j) => { const d = dist([G.nodes[v].lat, G.nodes[v].lon], at); if (!b || d < b.d) b = {v, j, d}; }); return b; };
   const sideRange = (m, mi, tapIdx) => {     // מ-m עד סוף הקו בצד של הלחיצה (חד-סטרי: רק קדימה)
-    const fwd = x.oneway || tapIdx >= mi;
+    const fwd = (x.oneway && x.d !== 'road') || tapIdx >= mi;
     const end = fwd ? ch.nodes[ch.nodes.length - 1] : ch.nodes[0];
     return end === m ? null : planRangeStr(G, el, m, end);
   };
@@ -1084,7 +1084,7 @@ function navUpdate(G, compiled, st, pos, now, o) {
   }
   const off = best.d > o.offM;
   if (off) best = Object.assign(nearOnLine(G.edges[eids[st.k]].g, pos.lat, pos.lon), {k: st.k});   // בסטייה לא מתקדמים
-  else if (best.k > st.k) for (let k = st.k; k < best.k; k++) if (!st.done.includes(eids[k])) st.done.push(eids[k]);
+  else if (best.k > st.k) for (let k = st.k; k < best.k; k++) { if (!st.done.includes(eids[k])) st.done.push(eids[k]); (st.doneK = st.doneK ? [...st.doneK] : []).includes(k) || st.doneK.push(k); }
   st.k = best.k;
   if (off) { if (st.off == null) st.off = now; else if (now - st.off >= o.offSec * SEC && !st.offAlerted) { st.offAlerted = true; events.push({type: 'off', d: best.d}); } }
   else { if (st.offAlerted) events.push({type: 'back'}); st.off = null; st.offAlerted = false; }
