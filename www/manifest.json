@@ -1,0 +1,19 @@
+{
+  "id": "/bike/",
+  "name": "אימון אופניים",
+  "short_name": "אופניים",
+  "description": "גוש דן: שבילי אופניים, ניווט, רכיבות וביצועים",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ECF4FC",
+  "theme_color": "#0D47A1",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
