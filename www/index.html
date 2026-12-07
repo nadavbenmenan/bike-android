@@ -475,7 +475,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 2;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 3;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -1343,7 +1343,7 @@ function updBadge(){ document.querySelectorAll('#gear, [data-gear]').forEach(b =
 async function liveBuild(){
   const u = LIVE_SW + '?t=' + Date.now(), H = window.Capacitor?.Plugins?.CapacitorHttp;
   const t = H ? (await H.get({url: u, responseType: 'text'})).data : await (await fetch(u, {cache: 'no-store'})).text();
-  const m = String(t).match(/ski-v(\d+)/); if(!m) throw new Error('no ver');
+  const m = String(t).match(/'bike-v(\d+)'/); if(!m) throw new Error('no ver');   // תוקן בבנייה 3: היה ski-v, ולכן "אין חיבור"
   return +m[1];
 }
 async function checkUpdate(manual){
@@ -3418,13 +3418,12 @@ ${pref('offline') ? '' : '🔋 מה עוד חוסך: "חיסכון בסוללה"
     ${dataDays().map(d => `<button class="btn" type="button" data-dt="gpx:${d}">⬇️ GPX · ${esc(dayLetter(d))} ${esc(dayShort(d))}</button>`).join('')}</div>
     <div class="note">${LOCAL ? 'גיבוי אוטומטי פעם ביום (בטלפון ובהורדות/' + APP_NAME + '), וגיבוי של גוגל כולל גם את הקבצים האישיים ואת הרכיבות.' + (store(PFX + 'גיבוי') ? '\nאחרון: ' + store(PFX + 'גיבוי').slice(0, 16).replace('T', ' ') : '') : 'באתר הנתונים בדפדפן הזה בלבד.'}</div>`;
   $('pf-about').innerHTML = `<h2 class="sec-h">${APP_NAME}</h2><div class="note">גרסה ${APP_VER}${APP_BUILD ? ` (${APP_BUILD})` : ''}${NATIVE ? ' · אנדרואיד' : ' · אתר'}${updAvail() ? `\n🆕 יש גרסה חדשה (${updLive})` : ''}
-פעילויות בלו״ז: ${live(D.sched).length} · תוכניות: ${live(D.plans).length} · קבצים: ${live(D.docs).length}</div>
+רכיבות: ${ridesAll().length} · מקומות: ${PLACES.filter(p => !p.deleted).length} · תוכניות: ${live(D.plans).length}</div>
     <div class="btns">${LOCAL && APP_BUILD ? `<button class="btn${updAvail() ? ' primary' : ''}" type="button" id="pf-updchk">${updAvail() ? '⬇️ עדכון גרסה' : '🔄 בדיקת עדכון'}</button>` : ''}<button class="btn" type="button" id="pf-upd">⬇️ התקנה מחדש</button></div>
     <div class="note">העדכון יורד בתוך האפליקציה ונפתח מסך ההתקנה של אנדרואיד. כל הנתונים נשמרים.</div>
     <h2 class="sec-h" style="margin-top:14px">קרדיטים</h2><div class="credit">
-    מפת המסלולים והרכבלים: © OpenStreetMap contributors (ODbL)<br>מפה טופוגרפית: © OpenTopoMap (CC-BY-SA), SRTM<br>רקע השטח: Terrarium, AWS Open Data (Mapzen)<br>
-    מזג אוויר: Open-Meteo.com (CC BY 4.0)<br>תמונת נוף: "Seiseralm und Langkofelgruppe im Winter" · Wolfgang Moroder · CC BY-SA 3.0 · Wikimedia Commons<br>
-    תמונת רוכב: "Skier at Geißkopf" · High Contrast · CC BY 3.0 DE · Wikimedia Commons (חיתוך)<br>גופן: Rubik (OFL)</div>`;
+    שבילים, רחובות ונקודות: © OpenStreetMap contributors (ODbL)<br>מפה טופוגרפית: © OpenTopoMap (CC-BY-SA), SRTM<br>רקע השטח: Terrarium, AWS Open Data (Mapzen)<br>
+    מזג אוויר: Open-Meteo.com (CC BY 4.0)<br>חיפוש כתובת: Nominatim · OpenStreetMap<br>גופן: Rubik (OFL)</div>`;
   if($('pf-updchk')) $('pf-updchk').onclick = () => updAvail() ? doUpdate() : checkUpdate(true);
   $('pf-upd').onclick = () => { if(NATIVE) NPhone.openUrl({url: APK_URL}).catch(() => { location.href = APK_URL; }); else window.open(APK_URL, '_blank'); };
 }
