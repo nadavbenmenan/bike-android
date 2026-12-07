@@ -40,6 +40,8 @@ import java.util.TimeZone;
  * כל נקודה נכתבת ל-files/track/<יום לפי שעון ישראל>.jsonl, והאפליקציה קוראת אותן (Phone.trackRead).
  * עמידה במקום (בתוך 50 מ׳): אחרי שעתיים התראה "להפסיק?", ואחרי עוד שעה הרכיבה נעצרת לבד (בקשת נדב, 7.12.2026).
  * כשהרכיבה נעצרת כאן (כפתור או עצירה אוטומטית) נכתב files/track/stopped.json, והאפליקציה סוגרת את הרכיבה בפתיחה הבאה.
+ * השהייה (7.12.2026): מהאפליקציה (cfg.pausedAt, cfg.pauses, cfg.pv) או מכפתור בהתראה. בזמן השהייה לא נשמרות נקודות,
+ * השעון בהתראה עוצר, והזמן המושהה לא נספר. המצב נכתב ל-files/track/pause.json, והאפליקציה קוראת אותו.
  * ניווט לפי תוכנית (7.12.2026): cfg.route = נקודות המסלול [[lat,lon],...], cfg.routeName. גם כשהמסך כבוי:
  * ההתראה מראה אחוז והמרחק שנשאר, סטייה של יותר מ-60 מ׳ במשך 20 שניות = התראה עם רטט והקראה, וגם "חזרת למסלול" ו"הגעת".
  * כשהאפליקציה על המסך היא מתריעה בעצמה, ולכן כאן שותקים.
@@ -57,6 +59,7 @@ public class LocationService extends Service {
     double[] anchor = null; long movedAt = 0, askedAt = 0;
     final android.os.Handler h = new android.os.Handler(Looper.getMainLooper());
     // ניווט
+    long pausedAt = 0, pv = 0; org.json.JSONArray pauses = new org.json.JSONArray();
     double[][] route = null; double[] cum = null; String routeName = ""; int rk = 0; long offSince = 0; boolean offAlerted = false, arrived = false; long lastNotif = 0;
     static final int NAV_ID = 7207;
     android.speech.tts.TextToSpeech tts; boolean ttsReady = false;
@@ -69,10 +72,17 @@ public class LocationService extends Service {
         String act = intent != null ? intent.getAction() : null;
         if ("stop".equals(act)) { finish("button"); return START_NOT_STICKY; }
         if ("keep".equals(act)) { movedAt = System.currentTimeMillis(); askedAt = 0; cancelAsk(); return START_STICKY; }
+        if ("pause".equals(act) || "resume".equals(act)) { setPause("pause".equals(act), System.currentTimeMillis()); savePause(); startFg(); return START_STICKY; }
         try { if (intent != null && intent.getStringExtra("cfg") != null) cfg = new JSONObject(intent.getStringExtra("cfg")); } catch (Exception ignored) { }
         gpsMs = cfg.optLong("gpsMs", 2000); stillGpsMs = cfg.optLong("stillGpsMs", 10000); minM = (float) cfg.optDouble("gpsMinM", 0);
         since = cfg.optLong("since", since > 0 ? since : System.currentTimeMillis());
         loadRoute();
+        // השהייה מהאפליקציה: רק אם היא חדשה ממה שכבר ידוע כאן
+        if (cfg.has("pv") && cfg.optLong("pv", 0) >= pv) {
+            pv = cfg.optLong("pv", 0); pausedAt = cfg.optLong("pausedAt", 0);
+            org.json.JSONArray a = cfg.optJSONArray("pauses"); pauses = a != null ? a : new org.json.JSONArray();
+            savePause();
+        }
         if (movedAt == 0) movedAt = System.currentTimeMillis();
         new File(new File(getFilesDir(), "track"), "stopped.json").delete();
         startFg();
@@ -115,17 +125,41 @@ public class LocationService extends Service {
     void startFg() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         channels(nm);
-        Notification n = new NotificationCompat.Builder(this, "track")
+        long now = System.currentTimeMillis();
+        boolean paused = pausedAt != 0;
+        long act = Math.max(0, now - since - pausedMs(now));
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, "track")
                 .setSmallIcon(R.drawable.ic_stat_notify).setColor(0xFF1565C0)
-                .setContentTitle(cfg.optString("title", "🚴 רכיבה פעילה"))
+                .setContentTitle(paused ? "⏸ מושהה · " + String.format(Locale.US, "%d:%02d:%02d", act / 3600000, act / 60000 % 60, act / 1000 % 60) : cfg.optString("title", "🚴 רכיבה פעילה"))
                 .setContentText(navText())
-                .setWhen(since).setShowWhen(true).setUsesChronometer(true)
+                .addAction(0, paused ? "▶ המשך" : "⏸ השהייה", self(paused ? "resume" : "pause", paused ? 7209 : 7208))
                 .addAction(0, "⏹ סיום", self("stop", 7204))
-                .setOngoing(true).setContentIntent(openApp()).build();
+                .setOngoing(true).setContentIntent(openApp()).setOnlyAlertOnce(true);
+        // השעון רץ מתחילת הרכיבה פחות הזמן המושהה. בהשהייה הוא עוצר
+        if (paused) b.setShowWhen(false); else b.setWhen(now - act).setShowWhen(true).setUsesChronometer(true);
+        Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         else startForeground(NOTIF_ID, n);
     }
 
+    void setPause(boolean on, long now) {
+        if (on && pausedAt == 0) pausedAt = now;
+        else if (!on && pausedAt != 0) { pauses.put(new org.json.JSONArray().put(pausedAt).put(now)); pausedAt = 0; movedAt = now; }
+        pv = now;
+    }
+    void savePause() {
+        try {
+            File d = new File(getFilesDir(), "track"); d.mkdirs();
+            try (FileOutputStream out = new FileOutputStream(new File(d, "pause.json"))) {
+                out.write(new JSONObject().put("v", pv).put("pausedAt", pausedAt).put("pauses", pauses).toString().getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) { }
+    }
+    long pausedMs(long now) {
+        long t = pausedAt != 0 ? now - pausedAt : 0;
+        for (int i = 0; i < pauses.length(); i++) { org.json.JSONArray q = pauses.optJSONArray(i); if (q != null) t += q.optLong(1) - q.optLong(0); }
+        return t;
+    }
     void loadRoute() {
         org.json.JSONArray a = cfg.optJSONArray("route");
         String nm = cfg.optString("routeName", "");
@@ -228,6 +262,7 @@ public class LocationService extends Service {
     }
 
     void onPoint(Location l) {
+        if (pausedAt != 0) return;   // מושהה: לא שומרים ולא עוקבים
         long t = l.getTime();
         try {
             JSONObject p = new JSONObject();

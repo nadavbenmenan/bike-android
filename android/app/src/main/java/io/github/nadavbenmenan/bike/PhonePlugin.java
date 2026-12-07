@@ -282,6 +282,7 @@ public class PhonePlugin extends Plugin {
     public void trackStop(PluginCall call) {
         getContext().stopService(new Intent(getContext(), LocationService.class));
         new File(dir("track"), "stopped.json").delete();
+        new File(dir("track"), "pause.json").delete();
         call.resolve();
     }
     /** הנקודות שנאספו מאז (from = מספר נקודות שכבר נקראו ביום הזה). day = YYYY-MM-DD */
@@ -307,6 +308,9 @@ public class PhonePlugin extends Plugin {
             // הרכיבה נעצרה מההתראה (כפתור או 3 שעות בלי תנועה): {at, why}. נמחק כשהאפליקציה קוראת ל-trackStop
             File st = new File(dir("track"), "stopped.json");
             if (st.exists() && !LocationService.running) r.put("stopped", readAll(st));
+            // השהייה (גם מכפתור בהתראה): {v, pausedAt, pauses}
+            File ps = new File(dir("track"), "pause.json");
+            if (ps.exists()) r.put("pause", readAll(ps));
             call.resolve(r);
         } catch (Exception e) { call.reject(e.getMessage()); }
     }

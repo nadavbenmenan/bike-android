@@ -142,8 +142,13 @@ html.chrome-off #map-top,html.chrome-off .map-pop,html.chrome-off .map-ctl,html.
 #ride-bar{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);z-index:4}
 #ride-bar button{border:0;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25);font:inherit;font-weight:700;font-size:16px;padding:12px 20px;display:flex;gap:10px;align-items:center;white-space:nowrap}
 #ride-bar .go{background:var(--accent);color:#fff}
-#ride-bar .on{background:#fff;color:#1B1F27}[data-theme=dark] #ride-bar .on{background:#1E2A3B;color:#fff}
-#ride-bar .on b{font-variant-numeric:tabular-nums;font-size:18px}#ride-bar .on .st{background:#E53935;color:#fff;border-radius:999px;padding:6px 12px;font-size:14px}
+#ride-bar .on{background:#fff;color:#1B1F27;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25);font-weight:700;font-size:16px;padding:6px 6px 6px 6px;padding-inline-start:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px)}
+[data-theme=dark] #ride-bar .on{background:#1E2A3B;color:#fff}
+#ride-bar .on b{font-variant-numeric:tabular-nums;font-size:18px}
+#ride-bar .on .pl{flex-basis:100%;text-align:center;font-size:13px;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ride-bar .on button{box-shadow:none;padding:8px 14px;font-size:14px;color:#fff}
+#ride-bar .on .st{background:#E53935}#ride-bar .on .ps{background:#546E7A}#ride-bar .on.paused .ps{background:var(--accent)}
+#ride-bar .on.paused b{opacity:.6}
 html.chrome-off #ride-bar{display:none}
 .map-ctl{position:absolute;left:10px;bottom:14px;z-index:3;display:flex;flex-direction:column;gap:6px}
 .map-ctl button{width:42px;height:42px;border-radius:12px;border:0;background:var(--card);box-shadow:var(--sh);font-size:19px}
@@ -300,6 +305,13 @@ dialog.full{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-hei
 .ed-cur{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--soft);border-radius:14px;padding:8px 10px;margin-bottom:6px;font-size:13.5px}
 .ed-cur .n{flex:1;min-width:0}.ed-cur .n b{display:block;font-size:15px}
 .ed-list li.sel{background:#FFF6CC;border-radius:8px}
+.ed-list li.new{box-shadow:inset -4px 0 0 #F57C00}.ed-list li.now{box-shadow:inset -4px 0 0 #E91E63;background:#FCE4EC;border-radius:8px}
+.ed-list .tag{color:#fff;border-radius:6px;padding:0 6px;font-size:11px;font-weight:700}
+.ed-list .drag{cursor:grab;touch-action:none;font-size:18px;color:var(--mute);padding:4px 6px;user-select:none}
+.ed-list li.dragging{position:relative;z-index:2;background:var(--card);box-shadow:0 6px 18px rgba(0,0,0,.25);border-radius:8px}
+.ed-list li.slot{border:2px dashed var(--accent);border-radius:10px;background:transparent;color:var(--accent);margin:4px 0}
+.ed-cur .chip,.ed-sum .chip{display:inline-block;width:12px;height:12px;border-radius:4px;vertical-align:middle}
+.ed-hist{margin:8px 0;font-size:13px}.ed-hist summary{cursor:pointer;color:var(--mute)}
 .ed-list .lk{display:block;color:var(--mute);font-size:12px}
 .ed-list .sug{display:inline-block;margin-top:4px;border:1px dashed #C026D3;background:#FBEFFD;color:#7B1F8C;border-radius:10px;padding:4px 10px;font-size:12.5px}
 #ed-map canvas{width:100%;height:100%;display:block;touch-action:none}
@@ -447,6 +459,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
     <div class="ed-cur" id="pe-cur"></div>
     <div class="ed-sum" id="pe-sum"></div>
     <ul class="ed-list" id="pe-list"></ul>
+    <details id="pe-histw" class="ed-hist" hidden><summary>📜 כל הפעולות (<span id="pe-hn"></span>): ✕ מחזיר למצב שלפני</summary><ul class="ed-list" id="pe-hist"></ul></details>
     <div class="field" hidden><label for="pe-day">יום בלו״ז</label><select id="pe-day"></select></div>
     <div class="btns"><button class="btn" type="button" id="pe-fill" hidden>🔗 השלמת כל החיבורים</button><button class="btn" type="button" id="pe-loop">🔄 סיבוב אוטומטי</button><button class="btn del" type="button" id="pe-clear">ניקוי</button></div>
   </div></dialog>
@@ -476,7 +489,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 8;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 9;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -2031,6 +2044,8 @@ function drawMap(v, o){
           c.fillStyle = '#fff'; c.font = 'bold 11px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), q[0], q[1] + .5); }
       }
     }
+    // עורך: מה שחדש ומה שהשתנה עכשיו, בצבע משלו מעל התוכנית
+    if(o.over) for(const ov of o.over) for(const i of ov.edges){ const p = edgeProj(i); c.globalAlpha = 1; line(p, 10, '#fff'); line(p, 6, ov.col); }
     if(o.route.length){ const l0 = edgeProj(o.route[o.route.length - 1]); if(!o.tiers) dot(c, toScr(v, edgeProj(o.route[0])[0]), 7, '#2E9E5B'); pin(c, toScr(v, l0[l0.length - 1]), PLAN_COL, '🏁'); }
   }
   // נבחר
@@ -2488,9 +2503,9 @@ function navStartR(r, name, planId){
   popClose(); fitRoute(r.edges); navTick(); renderMap(); mapDraw();
   speak('מתחילים ניווט ל' + name);
   // תוכנית = אימון (בקשת נדב 7.12.2026): אם אין רכיבה פעילה היא מתחילה, והשירות ברקע עוקב אחרי המסלול גם כשהמסך כבוי
-  if(planId){ if(!rideNow()) rideStart(); else trackSync(); }
+  if(planId){ if(!rideNow()) rideStart(); else trackPush(); }
 }
-function navStop(){ const had = NAV && NAV.planId; NAV = null; store(NAV_KEY, null); renderMap(); mapDraw(); if(had) trackSync(); }
+function navStop(){ const had = NAV && NAV.planId; NAV = null; store(NAV_KEY, null); renderMap(); mapDraw(); if(had) trackPush(); }
 const NAV_KEY = PFX + 'ניווט';
 /** פתיחה מחדש (האפליקציה נסגרה באמצע): ממשיכים את הניווט, ומעדכנים את ההתקדמות מכל הנקודות שנאספו מאז שהתחיל */
 function navRestore(){
@@ -2545,8 +2560,8 @@ function renderBanner(){
   let h = '', cls = '';
   if(NAV){
     const v = NAV.view;
-    h = v ? `${v.off ? '⚠️ סטית מהמסלול · ' : ''}<b>${esc(v.cur?.name || '')}</b>${v.next ? ' ← ' + esc(v.next.name) : ''} · ${Math.round(v.progress * 100)}% · עוד ${esc(ל.durText(v.etaSec * 1000))} ${NAV.planId ? '<button type="button" data-navedit="1" style="border:0;background:none;color:inherit;font-weight:700" aria-label="עריכת התוכנית">✏️</button>' : ''}<button type="button" data-navstop="1" style="border:0;background:none;color:inherit;font-weight:700">⏹ סיום</button>`
-      : `🧭 ${esc(NAV.name)} · מחכה למיקום… ${NAV.planId ? '<button type="button" data-navedit="1" style="border:0;background:none;color:inherit;font-weight:700" aria-label="עריכת התוכנית">✏️</button>' : ''}<button type="button" data-navstop="1" style="border:0;background:none;color:inherit;font-weight:700">⏹</button>`;
+    h = v ? `${v.off ? '⚠️ סטית מהמסלול · ' : ''}<b>${esc(v.cur?.name || '')}</b>${v.next ? ' ← ' + esc(v.next.name) : ''} · ${Math.round(v.progress * 100)}% · עוד ${esc(ל.durText(v.etaSec * 1000))} ${NAV.planId ? '<button type="button" data-navedit="1" style="border:0;background:none;color:inherit;font-weight:700" aria-label="עריכת התוכנית">✏️</button>' : ''}${NAV.planId ? '' : `<button type="button" data-navstop="1" style="border:0;background:none;color:inherit;font-weight:700">⏹ סיום</button>`}`
+      : `🧭 ${esc(NAV.name)} · מחכה למיקום… ${NAV.planId ? '<button type="button" data-navedit="1" style="border:0;background:none;color:inherit;font-weight:700" aria-label="עריכת התוכנית">✏️</button>' : ''}${NAV.planId ? '' : `<button type="button" data-navstop="1" style="border:0;background:none;color:inherit;font-weight:700">⏹</button>`}`;
     cls = v?.off ? 'warn' : '';
   } else if(ra && ra.level !== 'ok'){ h = '⏰ ' + esc(ra.text) + ' <button type="button" data-gohome="1" style="border:0;background:none;color:inherit;font-weight:700">🏁 ניווט</button>'; cls = ra.level === 'soon' ? 'warn' : 'bad'; }
   else { const m = ל.meetActive(grp('meet'), Date.now()); if(m){ h = `👥 נקודת מפגש: ${esc(m.name)} <button type="button" data-gomeet2="1" style="border:0;background:none;color:inherit;font-weight:700">🧭</button>`; } }
@@ -2607,11 +2622,12 @@ function shareCfg(){
 function trackCfg(){
   const pp = ל.powerPlan(D.config, groupSize(), 0), sh = shareCfg();
   const c = {gpsMs: pp.gpsMs, stillGpsMs: (ל.POWER[pp.profile] || ל.POWER.normal).stillGpsMs, gpsMinM: pp.gpsMinM, title: '🚴 רכיבה פעילה', since: rideNow()?.t0 || Date.now(), share: sh ? JSON.stringify(sh) : ''};
+  const rd = rideNow(); if(rd) Object.assign(c, {pv: rd.pv || 0, pausedAt: rd.pausedAt || 0, pauses: rd.pauses || []});
   if(NAV && NAV.planId) Object.assign(c, {route: ל.routePoints(G, NAV.compiled.edges, 15), routeName: NAV.name, routeAt: NAV.at || NAV.t0, routeK: 0});
   return c;
 }
 /** עדכון השירות ברקע (התחלת ניווט, עריכה, סיום) כשהרכיבה כבר רצה */
-async function trackSync(){ if(NATIVE && recRunning) try{ await NPhone.trackStart(trackCfg()); }catch(e){} }
+async function trackPush(){ if(NATIVE && recRunning) try{ await NPhone.trackStart(trackCfg()); }catch(e){} }
 async function recStart(manual){
   if(NATIVE){
     try{ const p = await NPhone.locPerm(); if(!p?.granted){ toast('צריך לאשר מיקום (הגדרות ← טלפון והרשאות)', {err: true}); return false; } }catch(e){ return false; }
@@ -2639,7 +2655,22 @@ const RIDE_KEY = PFX + 'רכיבה', RIDES_KEY = PFX + 'רכיבות';
 const rideNow = () => storeJson(RIDE_KEY, null);
 const ridesAll = () => storeJson(RIDES_KEY, []);
 const hms = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return Math.floor(t / 3600) + ':' + String(Math.floor(t / 60) % 60).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
-function rideDist(r){ const P = ל.cleanTrack(track.pts.filter(p => p.t >= r.t0 && (!r.t1 || p.t <= r.t1))); let d = 0; for(let i = 1; i < P.length; i++) d += ל.hav(P[i - 1].lat, P[i - 1].lon, P[i].lat, P[i].lon); return d; }
+function rideDist(r){ const ps = ל.pauseList(r.pauses, r.pausedAt, Date.now()), P = ל.cleanTrack(track.pts.filter(p => p.t >= r.t0 && (!r.t1 || p.t <= r.t1))); let d = 0; for(let i = 1; i < P.length; i++) if(!ל.pauseBetween(ps, P[i - 1].t, P[i].t)) d += ל.hav(P[i - 1].lat, P[i - 1].lon, P[i].lat, P[i].lon); return d; }
+/** השהייה / המשך (מהאפליקציה). בטלפון: גם השירות ברקע (השעון בהתראה עוצר, לא נשמרות נקודות) */
+async function ridePause(on){
+  const r = rideNow(); if(!r || !!r.pausedAt === on) return;
+  const now = Date.now();
+  if(on) r.pausedAt = now; else { r.pauses = [...(r.pauses || []), [r.pausedAt, now]]; r.pausedAt = 0; }
+  r.pv = now; store(RIDE_KEY, JSON.stringify(r));
+  if(on && NAV) NAV.lastT = now;
+  rideBar(); trackPush(); speak(on ? 'האימון מושהה' : 'ממשיכים');
+}
+/** השהייה מכפתור בהתראה (pause.json מהשירות): חדשה ממה שבאפליקציה? מקבלים */
+function ridePauseFrom(txt){
+  const r = rideNow(); if(!r || !txt) return;
+  try{ const p = JSON.parse(txt); if((p.v || 0) <= (r.pv || 0)) return;
+    r.pv = p.v; r.pausedAt = p.pausedAt || 0; r.pauses = (p.pauses || []).filter(q => q[1] > r.t0); store(RIDE_KEY, JSON.stringify(r)); rideBar(); }catch(e){}
+}
 /** הרגע האחרון שזזתי (יותר מ-50 מ׳ מהנקודה האחרונה), או תחילת הרכיבה. כמו בשירות בטלפון */
 function rideMovedAt(r){
   const P = track.pts.filter(p => p.t >= r.t0); if(!P.length) return r.t0;
@@ -2649,12 +2680,15 @@ function rideMovedAt(r){
 }
 function rideBar(){
   const r = rideNow(), el = $('ride-bar'); if(!el) return;
-  el.innerHTML = r ? `<button type="button" class="on" data-ride="stop" aria-label="סיום רכיבה">🚴 <b id="ride-t">${hms(Date.now() - r.t0)}</b> <span id="ride-d">${km(rideDist(r))} ק״מ</span> <span class="st">⏹ סיום</span></button>`
+  // אימון: זמן (בלי השהיות), ק״מ, ⏸/▶ ו-⏹. תוכנית = אימון עם תוכנית: אותם כפתורים, ושם התוכנית (7.12.2026)
+  const pl = NAV && NAV.planId ? `<span class="pl">🗺️ ${esc(NAV.name)}</span>` : '';
+  el.innerHTML = r ? `<div class="on${r.pausedAt ? ' paused' : ''}">${pl}<span>${r.pausedAt ? '⏸' : '🚴'} <b id="ride-t">${hms(ל.rideActiveMs(r, Date.now()))}</b> <span id="ride-d">${km(rideDist(r))} ק״מ</span></span>
+      <button type="button" class="ps" data-ride="${r.pausedAt ? 'resume' : 'pause'}">${r.pausedAt ? '▶ המשך' : '⏸ השהייה'}</button><button type="button" class="st" data-ride="stop">⏹ סיום</button></div>`
     : `<button type="button" class="go" data-ride="go">▶ תחילת רכיבה</button>`;
 }
-setInterval(() => { const r = rideNow(); if(!r || document.hidden) return; const t = $('ride-t'); if(t) t.textContent = hms(Date.now() - r.t0);
+setInterval(() => { const r = rideNow(); if(!r || document.hidden) return; const t = $('ride-t'); if(t) t.textContent = hms(ל.rideActiveMs(r, Date.now()));
   // באתר (בלי שירות ברקע): בדיקת עמידה כאן
-  if(!NATIVE){ const mv = rideMovedAt(r), s = (Date.now() - mv) / 1000; if(s > 3 * 3600) rideStop('idle', mv); else if(s > 2 * 3600 && !rideStop.asked){ rideStop.asked = true; sure('🚴 לא זזת שעתיים. להפסיק את הרכיבה?', '⏹ להפסיק', {no: 'ממשיך'}).then(y => y && rideStop('button')); } } }, 1000);
+  if(!NATIVE && !r.pausedAt){ const mv = rideMovedAt(r), s = (Date.now() - mv) / 1000; if(s > 3 * 3600) rideStop('idle', mv); else if(s > 2 * 3600 && !rideStop.asked){ rideStop.asked = true; sure('🚴 לא זזת שעתיים. להפסיק את הרכיבה?', '⏹ להפסיק', {no: 'ממשיך'}).then(y => y && rideStop('button')); } } }, 1000);
 async function rideStart(){
   if(rideNow()) return;
   const r = {t0: Date.now(), day: today()};
@@ -2668,7 +2702,8 @@ async function rideStop(why, at){
   const r = rideNow(); if(!r) return;
   r.t1 = at || Date.now(); r.why = why || 'button';
   if(track.day !== r.day && NATIVE){ try{ const x = await NPhone.trackRead({day: r.day, from: 0}); track = {day: r.day, pts: JSON.parse(x.points || '[]'), from: x.total}; }catch(e){} }
-  r.dist = Math.round(rideDist(r)); r.sec = Math.round((r.t1 - r.t0) / 1000); r.id = 'r' + r.t0;
+  if(r.pausedAt){ r.pauses = [...(r.pauses || []), [r.pausedAt, Math.max(r.pausedAt, r.t1)]]; r.pausedAt = 0; }
+  r.dist = Math.round(rideDist(r)); r.sec = Math.round(ל.rideActiveMs(r) / 1000); r.id = 'r' + r.t0;
   if(NAV && NAV.planId){ try{ navTick(); }catch(e){} r.plan = NAV.planId; r.planName = NAV.name; r.planPct = Math.round((NAV.view?.progress || 0) * 100); NAV = null; store(NAV_KEY, null); }
   store(RIDES_KEY, JSON.stringify([...ridesAll().filter(x => x.id !== r.id), r].slice(-500)));
   store(RIDE_KEY, null);
@@ -2679,6 +2714,8 @@ async function rideStop(why, at){
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-ride]'); if(!b) return;
   if(b.dataset.ride === 'go') return rideStart();
+  if(b.dataset.ride === 'pause') return ridePause(true);
+  if(b.dataset.ride === 'resume') return ridePause(false);
   if(b.dataset.ride === 'stop' && await sure('לסיים את הרכיבה?', '⏹ סיום', {no: 'ממשיכים'})) rideStop('button');
 });
 async function recToggle(){
@@ -2718,6 +2755,7 @@ async function nativePull(){
     const r = await NPhone.trackRead({day: d, from: track.from});
     const pts = JSON.parse(r.points || '[]');
     recRunning = !!r.running;
+    ridePauseFrom(r.pause);
     if(r.stopped && rideNow()){ if(pts.length){ track.pts.push(...pts); track.from = r.total; } const st = JSON.parse(r.stopped); return rideStop(st.why, st.at); }
     if(pts.length){ track.pts.push(...pts); track.from = r.total; onNewPoints(); }
   }catch(e){}
@@ -2757,6 +2795,7 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden && NAT
 async function recAuto(){
   const rd = rideNow(), d0 = rd ? rd.day : today();
   if(NATIVE){ try{ const r = await NPhone.trackRead({day: d0, from: 0}); recRunning = !!r.running; track = {day: d0, pts: JSON.parse(r.points || '[]'), from: r.total}; if(track.pts.length) onNewPoints();
+    ridePauseFrom(r.pause);
     if(rd && r.stopped){ const st = JSON.parse(r.stopped); return rideStop(st.why, st.at); }
     if(rd && !r.running) await recStart(false);   // הטלפון סגר את השירות (הפעלה מחדש): ממשיכים את אותה רכיבה
   }catch(e){} }
@@ -2869,18 +2908,18 @@ function ridesHtml(){
 let RD = {id: null, mode: 'km', pts: []};
 async function rideOpen(id){
   const r = ridesAll().find(x => x.id === id); if(!r) return;
-  const P = (await dayPoints(r.day)).filter(p => p.t >= r.t0 && p.t <= (r.t1 || Date.now()));
+  const P = (await dayPoints(r.day)).filter(p => p.t >= r.t0 && p.t <= (r.t1 || Date.now()) && !(r.pauses || []).some(([a, b]) => p.t > a && p.t < b));
   RD = {id, mode: RD.mode || 'km', pts: P, r};
   $('rd-h').textContent = '🚴 ' + dayLetter(r.day) + ' · ' + clockAt(r.t0);
   rideRender(); $('dlg-ride').showModal();
 }
 function rideRender(){
-  const {r, pts, mode} = RD, all = ל.rideSummary(pts);
+  const {r, pts, mode} = RD, all = ל.rideSummary(pts, r.pauses);
   const mins = ms => ms >= 3600e3 ? hms(ms) : hms(ms).slice(2);
   let h = `<div class="tiles">${tileH('⏱', 'זמן', hms(r.sec * 1000))}${tileH('📏', 'מרחק', bdi(km(all ? all.d : r.dist)) + ' <small>ק״מ</small>')}${tileH('〽️', 'ממוצע בתנועה', bdi(all ? all.avg.toFixed(1) : '–') + ' <small>קמ״ש</small>')}
-    ${tileH('🏎️', 'שיא', bdi(all ? all.max.toFixed(1) : '–') + ' <small>קמ״ש</small>')}${tileH('🚴', 'זמן בתנועה', all ? hms(all.move) : '–')}${tileH('⛰️', 'עלייה', bdi((all ? all.up : 0) + ' מ׳'))}${r.plan ? tileH('🗺️', esc(r.planName || 'תוכנית'), bdi(r.planPct + '%') + ' <small>מהתוכנית</small>') : ''}</div>`;
+    ${tileH('🏎️', 'שיא', bdi(all ? all.max.toFixed(1) : '–') + ' <small>קמ״ש</small>')}${tileH('🚴', 'זמן בתנועה', all ? hms(all.move) : '–')}${tileH('⛰️', 'עלייה', bdi((all ? all.up : 0) + ' מ׳'))}${r.pauses?.length ? tileH('⏸', 'השהיות', hms(ל.pausedBefore(r.pauses, Infinity))) : ''}${r.plan ? tileH('🗺️', esc(r.planName || 'תוכנית'), bdi(r.planPct + '%') + ' <small>מהתוכנית</small>') : ''}</div>`;
   if(!all) return $('rd-body').innerHTML = h + '<div class="note">אין נקודות מיקום לרכיבה הזו</div>';
-  const sp = ל.rideSplits(pts, mode === 'km' ? {km: 5} : {parts: mode === 'q' ? 4 : 2});
+  const sp = ל.rideSplits(pts, mode === 'km' ? {km: 5} : {parts: mode === 'q' ? 4 : 2}, r.pauses);
   const name = s => mode === 'km' ? `${s.i * 5}–${bdi(km(s.i * 5000 + s.d))}` : (mode === 'q' ? ['רבע 1', 'רבע 2', 'רבע 3', 'רבע 4'] : ['חצי 1', 'חצי 2'])[s.i];
   const best = Math.max(...sp.filter(s => mode !== 'km' || s.d >= 4000).map(s => s.avg));
   h += `<div class="seg" id="rd-mode">${[['km', '5 ק״מ'], ['q', 'רבעים'], ['h', 'חצאים']].map(([k, n]) => `<button type="button" data-rm="${k}" class="${mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -3063,18 +3102,20 @@ gestures(EV, {draw: () => edDraw(true), tap: (x, y) => {
   peDo(r.t, r.el, [...r.els, ...tail], r.els.length - 1); navigator.vibrate?.(15);
 }});
 /** כל פעולה בעורך נרשמת (הוספה, חיתוך, צד שני, סיבוב, ניקוי). ✕ על פעולה = "הקודם": חוזרים למצב שלפניה */
-function peDo(t, el, els, idx){ idx = idx ?? els.length - 1; PE.hist.push({t, el, els: [...els], idx, mid: idx < els.length - 1}); PE.els = [...els]; PE.sel = idx; if(t === 'loop' || t === 'clear') PE.at = null; peRender(); }
+function peDo(t, el, els, idx){ idx = idx ?? els.length - 1; PE.hist.push({t, el, els: [...els], idx, mid: idx < els.length - 1, fresh: true}); PE.els = [...els]; PE.sel = idx; if(t === 'loop' || t === 'clear') PE.at = null; peRender(); }
 function peBack(j){
   const old = {hist: PE.hist.slice(), els: PE.els.slice()};
   PE.hist = PE.hist.slice(0, j); PE.els = j ? [...PE.hist[j - 1].els] : []; PE.sel = PE.els.length - 1; if(PE.at != null && PE.at > PE.els.length) PE.at = null; peRender();
   if(old.hist.length - j > 1) toast(`בוטלו ${old.hist.length - j} פעולות`, {undo: () => { PE.hist = old.hist; PE.els = old.els; PE.sel = PE.els.length - 1; peRender(); }});
 }
-const PE_IC = {add: '➕', cut: '✂️', side: '↔️', loop: '🔄', clear: '🧹'}, PE_HE = {add: '', cut: 'חיתוך: ', side: 'הצד השני: ', loop: 'סיבוב אוטומטי', clear: 'ניקוי'};
+const PE_IC = {add: '➕', cut: '✂️', side: '↔️', loop: '🔄', clear: '🧹', move: '↕️', del: '🗑'}, PE_HE = {add: '', cut: 'חיתוך: ', side: 'החצי השני: ', loop: 'סיבוב אוטומטי', clear: 'ניקוי', move: 'הזזה: ', del: 'הסרה: '};
 function edDraw(now){
   if(!PE) return;
   const c = ל.planCompile(G, PE.els, ropts());
   // מסלול שנכנסים אליו באמצע (16 ← 10) או יוצאים ממנו באמצע: מסמנים רק את החלק שבתוכנית (בקשת נדב 6.12.2026)
-  const f = () => drawMap(EV, {route: c.edges, sel: PE.els[PE.sel] && ל.planEl(PE.els[PE.sel]), selEdges: c.legs[PE.sel]?.edges, markEdges: c.legs.flatMap(l => l.edges)});
+  const mk = PE.mk || peMarks(), legE = i => c.legs[i] ? [...(c.legs[i].link || []), ...c.legs[i].edges] : [];
+  const over = [{edges: PE.els.flatMap((_, i) => mk.isNew[i] && !mk.now.has(i) ? legE(i) : []), col: PE_NEW}, {edges: [...mk.now].flatMap(legE), col: PE_NOW}];
+  const f = () => drawMap(EV, {route: c.edges, sel: PE.els[PE.sel] && ל.planEl(PE.els[PE.sel]), selEdges: c.legs[PE.sel]?.edges, markEdges: c.legs.flatMap(l => l.edges), over});
   if(now === true) f(); else requestDraw(EV, {draw: f});
 }
 function openPlanEditor(id){
@@ -3096,37 +3137,63 @@ function fitIn(v, eids){
 function edFocus(el){ const e = ELBY.get(el); if(!e) return; const [x0, y0, x1, y1] = e.bb; viewFit(EV); EV.cx = (x0 + x1) / 2; EV.cy = (y0 + y1) / 2; EV.z = Math.max(EV.z, Math.min(16.5, Z0 + Math.log2(Math.min((EV.W - 60) / Math.max(1, x1 - x0), (EV.H - 60) / Math.max(1, y1 - y0))))); }
 const elInfo = x => { const he = ל.nameHe(x.n), up = x.t; return [x.t ? ל.LIFT_NAME[x.t] || 'רכבל' : ל.DIFF_NAME[x.d] || '', he, bdi(km(x.len || 0) + ' ק״מ'),
   x.e ? (up ? `⬆ ${bdi(Math.round(x.e[0]) + '→' + Math.round(x.e[1]) + ' מ׳')}` : `⬇ ${bdi(Math.round(x.e[0]) + '→' + Math.round(x.e[1]) + ' מ׳')}`) : ''].filter(Boolean).join(' · '); };
+/* צבעים בעורך (בקשת נדב 8.12.2026): מה שהשתנה בפעולה האחרונה, ומה שחדש מאז שנפתחה העריכה (לפני שמירה) */
+const PE_NOW = '#E91E63', PE_NEW = '#F57C00';
+/** אילו שלבים חדשים (לא היו בתוכנית השמורה) ואיזה שלב השתנה בפעולה האחרונה */
+function peMarks(){
+  const saved = new Map(); for(const it of PE.p.els || []) saved.set(it, (saved.get(it) || 0) + 1);
+  const isNew = PE.els.map(it => { const n = saved.get(it) || 0; if(n){ saved.set(it, n - 1); return false; } return true; });
+  const h = PE.hist[PE.hist.length - 1], now = new Set();
+  if(h && h.fresh){ if(h.t === 'loop') PE.els.forEach((_, i) => now.add(i)); else if(h.t !== 'clear' && h.t !== 'del' && h.idx >= 0 && h.idx < PE.els.length) now.add(h.idx); }
+  return {isNew, now};
+}
 function peRender(){
   const o = ropts(), c = ל.planCompile(G, PE.els, o), s = ל.planSummary(G, {els: PE.els}, o), bad = new Map(c.problems.map(p => [p.i, p]));
   if(PE.sel >= PE.els.length) PE.sel = PE.els.length - 1;
-  $('pe-diff').innerHTML = [[2, 'כחול ואדום'], [3, 'כולל שחור']].map(([v, n]) => `<button type="button" data-df="${v}" class="${+pref('maxDiff') === v || (v === 2 && +pref('maxDiff') < 2) ? 'on' : ''}">${n}</button>`).join('');
-  const x = PE.els[PE.sel] != null && G.el(PE.els[PE.sel]);
   if(PE.at != null && PE.at >= PE.els.length) PE.at = null;
-  const atEl = PE.at != null && PE.at > 0 && G.el(PE.els[PE.at - 1]);
-  $('pe-cur').innerHTML = (PE.at != null ? `<div class="ed-at">📍 מוסיפים ${PE.at ? `אחרי <b>${PE.at}. ${esc(atEl ? ל.elName(atEl) : '')}</b>` : '<b>בהתחלה</b>'} <button class="btn" type="button" data-pe="atend">לסוף ⏭</button></div>` : '') + (x ? `${diffBadge(x)}<span class="n"><b>${PE.sel + 1}. ${esc(ל.elName(x))}</b><span class="muted">${elInfo(x)}</span></span>${PE.sel === PE.els.length - 1 ? '<button class="btn" type="button" data-pe="undo">↶ ביטול האחרון</button>' : ''}`
-    : '<span class="n">👆 לוחצים על שבילים ורחובות במפה, לפי הסדר. לחיצה נוספת על האחרון: חיתוך במקום שלוחצים. חיבורים קצרים נכנסים לבד.</span>');
-  $('pe-sum').innerHTML = PE.els.length ? `${s.valid ? '✅' : '⚠️'} ${bdi(km(s.dist) + ' ק״מ')} · ↓ ${bdi(s.down.toLocaleString() + ' מ׳')} · ⏱ ${bdi(Math.round(s.sec / 60) + ' דק׳')} · ${s.lifts} רכבלים${s.loop ? ' · 🔄 מעגלי' : ''}${s.area ? ' · ' + esc(s.area) : ''}` : '';
-  // רשימת הפעולות (כל פעולה, לא רק שבילים). ✕ = חזרה למצב שלפני הפעולה
-  const lastFor = new Map(); PE.hist.forEach((h, j) => lastFor.set(h.idx, j));
-  $('pe-list').innerHTML = PE.hist.map((h, j) => {
-    const y = h.el && G.el(h.el), it = h.els[h.idx], leg = j === PE.hist.length - 1 || lastFor.get(h.idx) === j ? c.legs[h.idx] : null;
-    const used = leg ? leg.edges.reduce((t, k) => t + G.edges[k].len, 0) : 0, pr = lastFor.get(h.idx) === j && PE.els[h.idx] === it ? bad.get(h.idx) : null;
-    const lk = (used ? `<span class="lk">${bdi(km(used) + ' ק״מ')}${it && String(it).includes('~') ? ' · קטע מהקו' : ''}</span>` : '') + (leg?.link?.length ? `<span class="lk">🔗 חיבור ${bdi(Math.round(leg.link.reduce((t, k) => t + G.edges[k].len, 0)) + ' מ׳')}</span>` : '');
-    return `<li class="${pr ? 'bad' : ''}${j === PE.hist.length - 1 ? ' sel' : ''}" data-hi="${j}"><span>${j + 1}.</span><span>${PE_IC[h.t] || '•'}</span><span class="n">${esc(PE_HE[h.t] || '')}${h.mid ? '<small class="muted">(באמצע) </small>' : ''}${y ? esc(ל.elName(y)) : ''}${lk}${pr ? `<br><small style="color:var(--bad)">${esc(pr.text)}</small>` : ''}</span>
-    <button type="button" data-pe="back:${j}" aria-label="ביטול הפעולה (חזרה למצב שלפניה)">✕</button></li>`; }).join('');
+  PE.c = c; const mk = PE.mk = peMarks();
+  const h = PE.hist[PE.hist.length - 1], hy = h && h.el && G.el(h.el);
+  $('pe-cur').innerHTML = h && h.fresh ? `<span class="chip" style="background:${PE_NOW}"></span><span class="n"><small class="muted">השינוי האחרון</small><b>${PE_IC[h.t] || ''} ${esc(PE_HE[h.t] || '')}${hy ? esc(ל.elName(hy)) : ''}</b></span><button class="btn" type="button" data-pe="undo">↶ ביטול</button>`
+    : '<span class="n">👆 לוחצים על שבילים ורחובות במפה, לפי הסדר. לחיצה נוספת על האחרון חותכת אותו במקום שלוחצים, ואז לוחצים על החצי שרוצים. ☰ גוררים כדי לשנות סדר.</span>';
+  $('pe-sum').innerHTML = PE.els.length ? `${s.valid ? '✅' : '⚠️'} ${bdi(km(s.dist) + ' ק״מ')} · ⏱ ${bdi(Math.round(s.sec / 60) + ' דק׳')}${s.loop ? ' · 🔄 מעגלי' : ''}${mk.isNew.some(Boolean) ? ` · <span class="chip" style="background:${PE_NEW}"></span> חדש, עוד לא נשמר` : ''}` : '';
+  // השלבים, לפי הסדר. ☰ גרירה, ➕ הוספה אחרי (חלון ריק במקום), ✕ הסרה
+  const slot = `<li class="slot" data-slot="1"><span>➕</span><span class="n"><b>השלב הבא ייכנס כאן</b><span class="lk">לוחצים על שביל או רחוב במפה</span></span><button type="button" data-pe="atend" aria-label="ביטול (להוסיף בסוף)">✕</button></li>`;
+  $('pe-list').innerHTML = (PE.at === 0 ? slot : '') + PE.els.map((it, i) => {
+    const y = G.el(it), leg = c.legs[i], pr = bad.get(i);
+    const used = leg ? leg.edges.reduce((t, k) => t + G.edges[k].len, 0) : 0;
+    const lk = (used ? `<span class="lk">${bdi(km(used) + ' ק״מ')}${String(it).includes('~') ? ' · קטע מהקו' : ''}${leg?.link?.length ? ` · 🔗 חיבור ${bdi(Math.round(leg.link.reduce((t, k) => t + G.edges[k].len, 0)) + ' מ׳')}` : ''}</span>` : '');
+    const st = mk.now.has(i) ? 'now' : mk.isNew[i] ? 'new' : '';
+    return `<li class="${pr ? 'bad ' : ''}${st}${i === PE.sel ? ' sel' : ''}" data-pi="${i}"><span class="drag" aria-label="גרירה לשינוי הסדר">☰</span><span>${i + 1}.</span><span class="n">${esc(y ? ל.elName(y) : it)}${st === 'now' ? ' <small class="tag" style="background:' + PE_NOW + '">עכשיו</small>' : st === 'new' ? ' <small class="tag" style="background:' + PE_NEW + '">חדש</small>' : ''}${lk}${pr ? `<br><small style="color:var(--bad)">${esc(pr.text)}</small>` : ''}</span>
+    <button type="button" data-pe="ins:${i}" aria-label="הוספה אחרי השלב הזה">➕</button><button type="button" data-pe="del:${i}" aria-label="הסרה">✕</button></li>` + (PE.at === i + 1 ? slot : ''); }).join('');
+  // כל הפעולות (כמו "הקודם"): ✕ = חזרה למצב שלפני הפעולה
+  $('pe-histw').hidden = !PE.hist.length; $('pe-hn').textContent = PE.hist.length;
+  $('pe-hist').innerHTML = PE.hist.map((h, j) => { const y = h.el && G.el(h.el);
+    return `<li${j === PE.hist.length - 1 ? ' class="sel"' : ''}><span>${j + 1}.</span><span>${PE_IC[h.t] || '•'}</span><span class="n">${esc(PE_HE[h.t] || '')}${y ? esc(ל.elName(y)) : ''}</span><button type="button" data-pe="back:${j}" aria-label="ביטול הפעולה (חזרה למצב שלפניה)">✕</button></li>`; }).join('');
   edDraw();
 }
 $('pe-diff').onclick = e => { const b = e.target.closest('[data-df]'); if(b){ setPref('maxDiff', +b.dataset.df); peRender(); } };
 $('dlg-plan').querySelector('.ed-zoom').onclick = e => { const b = e.target.closest('[data-ez]'); if(!b) return; viewFit(EV); zoomAt(EV, b.dataset.ez === 'in' ? 1.6 : .625, EV.W / 2, EV.H / 2); edDraw(); };
-$('pe-cur').onclick = e => { if(e.target.closest('[data-pe="atend"]')){ PE.at = null; PE.sel = PE.els.length - 1; return peRender(); } if(e.target.closest('[data-pe="undo"]') && PE.hist.length) peBack(PE.hist.length - 1); };
+$('pe-cur').onclick = e => { if(e.target.closest('[data-pe="undo"]') && PE.hist.length) peBack(PE.hist.length - 1); };
+$('pe-hist').onclick = e => { const b = e.target.closest('[data-pe^="back:"]'); if(b) peBack(+b.dataset.pe.split(':')[1]); };
 $('pe-list').onclick = e => {
   const b = e.target.closest('[data-pe]');
-  if(!b){ const li = e.target.closest('[data-hi]'); if(li){ const h = PE.hist[+li.dataset.hi]; if(!h) return; if(h.el) edFocus(h.el);
-    // לחיצה על שלב ברשימה: מה שבוחרים עכשיו נכנס אחריו (הוספה באמצע)
-    const i = Math.min(h.idx, PE.els.length - 1); PE.at = i + 1 < PE.els.length ? i + 1 : null; PE.sel = i; peRender(); } return; }
-  const [k, si] = b.dataset.pe.split(':');
-  if(k === 'back') peBack(+si);
+  if(!b){ const li = e.target.closest('[data-pi]'); if(li){ PE.sel = +li.dataset.pi; edFocus(ל.planEl(PE.els[PE.sel])); peRender(); } return; }
+  const [k, si] = b.dataset.pe.split(':'), i = +si;
+  if(k === 'atend'){ PE.at = null; return peRender(); }
+  if(k === 'ins'){ PE.at = i + 1 < PE.els.length ? i + 1 : null; PE.sel = i; if(PE.at == null) toast('מוסיפים בסוף: לוחצים על שביל במפה'); return peRender(); }
+  if(k === 'del'){ const els = PE.els.filter((_, j) => j !== i); const el = ל.planEl(PE.els[i]); if(PE.at != null && PE.at > i) PE.at--; peDo('del', el, els, Math.max(0, i - 1)); }
 };
+// גרירה של שלב למעלה/למטה (☰)
+$('pe-list').addEventListener('pointerdown', e => {
+  const hd = e.target.closest('.drag'); if(!hd) return;
+  const li = hd.closest('li[data-pi]'), from = +li.dataset.pi, rows = [...$('pe-list').querySelectorAll('li[data-pi]')];
+  const mids = rows.map(r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; }), y0 = e.clientY;
+  e.preventDefault(); hd.setPointerCapture(e.pointerId); li.classList.add('dragging'); let to = from;
+  const mv = ev => { li.style.transform = `translateY(${ev.clientY - y0}px)`; to = mids.filter((m, j) => j !== from && m < ev.clientY).length; };
+  const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); li.style.transform = ''; li.classList.remove('dragging');
+    if(to !== from){ const els = [...PE.els], [it] = els.splice(from, 1); els.splice(to, 0, it); PE.at = null; peDo('move', ל.planEl(it), els, to); navigator.vibrate?.(15); } };
+  hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
+});
 $('pe-fill').onclick = () => { const n = PE.els.length; PE.els = ל.planFill(G, PE.els, ropts()); peRender(); toast(PE.els.length > n ? `✓ נוספו ${PE.els.length - n} חיבורים` : 'אין מה להשלים'); };
 $('pe-clear').onclick = () => { if(PE.els.length) peDo('clear', null, []); };
 $('pe-loop').onclick = async () => {
@@ -3154,7 +3221,7 @@ $('pe-save').onclick = () => {
   // עריכה תוך כדי ניווט: ממשיכים מהמקום שבו אני, לפי התוכנית המעודכנת
   if(NAV && NAV.planId === p.id){ NAV.compiled = ל.planCompile(G, p.els, ropts()); NAV.st = ל.navStart(NAV.compiled); NAV.view = null; NAV.at = Date.now();
     // ההתקדמות לפי התוכנית החדשה: מהנקודות מתחילת הניווט
-    NAV.lastT = NAV.t0 - 1; navTick(); renderMap(); mapDraw(); trackSync(); }
+    NAV.lastT = NAV.t0 - 1; navTick(); renderMap(); mapDraw(); trackPush(); }
   $('dlg-plan').close(); PE = null; toast('✓ נשמר' + (recs.length ? ' ושויך ל' + dayLetter(day) : ''));
 };
 

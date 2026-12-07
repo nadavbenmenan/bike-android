@@ -925,14 +925,20 @@ function planTap(G, els, el, at, o) {
   if (els.length && planEl(els[lastI]) === el && c.legs[lastI] && c.legs[lastI].edges.length) {
     const leg = c.legs[lastI].edges, s0 = G.edges[leg[0]].from, s1 = G.edges[leg[leg.length - 1]].to;
     const inLeg = leg.some(i => i === ch.edges[ti] || G.edges[i].g === G.edges[ch.edges[ti]].g || (G.edges[i].el === G.edges[ch.edges[ti]].el && G.edges[i].part === G.edges[ch.edges[ti]].part));
-    const si = idxOf(s0);
+    const si = idxOf(s0), ei = idxOf(s1), lo = Math.min(si, ei), hi = Math.max(si, ei);
     if (inLeg) {
       const n = nearNode(); if (!n || n.v === s0) return null;
       if (n.v === s1) return null;      // כבר נגמר שם
       return {els: [...els.slice(0, lastI), planRangeStr(G, el, s0, n.v)], t: 'cut', el};
     }
-    const r = sideRange(s0, si, ti + 0.5 > si ? ti + 1 : ti);
-    return r ? {els: [...els.slice(0, lastI), r], t: 'side', el} : null;
+    // לחיצה מחוץ לחלק שנבחר = "החצי השני": מהחיתוך עד סוף הקו בצד שלחצו (ולא כל הקו. תיקון 8.12.2026, נדב: "זה איפס הכל")
+    const last = ch.nodes.length - 1, oneway = x.oneway && x.d !== 'road';
+    let a, b;
+    if (ti >= hi) { a = ch.nodes[hi]; b = ch.nodes[last]; }
+    else if (ti < lo) { a = oneway ? ch.nodes[0] : ch.nodes[lo]; b = oneway ? ch.nodes[lo] : ch.nodes[0]; }
+    else return null;
+    if (a === b) return null;
+    return {els: [...els.slice(0, lastI), planRangeStr(G, el, a, b)], t: 'side', el};
   }
   // קו חדש: איפה נכנסים אליו (לפי התוכנית עם הקו כולו)
   const c2 = planCompile(G, [...els, el], o), lg = c2.legs[els.length];
@@ -2037,8 +2043,17 @@ function poiKinds(config) {
 }
 /** סיכום רכיבה בקטעים (בקשת נדב 7.12.2026). mode: {km: 5} קטע כל 5 ק״מ (האחרון חלקי), או {parts: 4 | 2} רבעים/חצאים של זמן הרכיבה.
  *  לכל קטע: d מטרים, ms זמן כולל, move זמן בתנועה, avg קמ״ש (בתנועה), max קמ״ש (חלון של 8 שניות), up עלייה במטרים */
-function rideSplits(points, mode) {
-  const P = cleanTrack(points);
+/* --- השהייה באימון (7.12.2026): pauses = [[מ, עד], ...], pausedAt = מתי הושהה עכשיו (או 0) --- */
+const pauseList = (pauses, pausedAt, now) => [...(pauses || []), ...(pausedAt ? [[pausedAt, now ?? Infinity]] : [])];
+/** כמה זמן היה מושהה עד t */
+function pausedBefore(pauses, t) { return (pauses || []).reduce((s, [a, b]) => s + Math.max(0, Math.min(b, t) - a), 0); }
+/** זמן האימון בפועל (בלי השהיות), ms */
+function rideActiveMs(r, now) { const end = r.t1 || now; return Math.max(0, end - r.t0 - pausedBefore(pauseList(r.pauses, r.pausedAt, end), end)); }
+/** האם יש השהייה בין שני רגעים (הקטע ביניהם לא נספר) */
+const pauseBetween = (pauses, a, b) => (pauses || []).some(([x, y]) => x < b && y > a);
+function rideSplits(points, mode, pauses) {
+  pauses = pauses || [];
+  const P = cleanTrack(pauses.length ? points.filter(p => !pauses.some(([a, b]) => p.t > a && p.t < b)) : points);
   if (P.length < 2) return [];
   const n = P.length, cum = [0], vmax = [0];
   for (let i = 1; i < n; i++) cum.push(cum[i - 1] + hav(P[i - 1].lat, P[i - 1].lon, P[i].lat, P[i].lon));
@@ -2048,14 +2063,16 @@ function rideSplits(points, mode) {
     const dt = (P[i].t - P[j].t) / 1000;
     vmax.push(dt >= 4 ? Math.min(80, (cum[i] - cum[j]) / dt * 3.6) : 0);
   }
-  const T0 = P[0].t, T = P[n - 1].t - T0;
-  const key = i => mode && mode.km ? Math.floor(cum[i - 1] / (mode.km * 1000)) : Math.min(mode.parts - 1, Math.floor((P[i - 1].t - T0) / (T || 1) * mode.parts));
+  // מעבר דרך השהייה: לא מרחק ולא זמן
+  for (let i = 1; i < n; i++) if (pauseBetween(pauses, P[i - 1].t, P[i].t)) { const d = cum[i] - cum[i - 1]; for (let k = i; k < n; k++) cum[k] -= d; vmax[i] = 0; }
+  const T0 = P[0].t, act = t => t - T0 - pausedBefore(pauses, t), T = act(P[n - 1].t);
+  const key = i => mode && mode.km ? Math.floor(cum[i - 1] / (mode.km * 1000)) : Math.min(mode.parts - 1, Math.floor(act(P[i - 1].t) / (T || 1) * mode.parts));
   const out = [];
   let lastAlt = null;
   for (let i = 1; i < n; i++) {
     const k = key(i);
     while (out.length <= k) out.push({i: out.length, d: 0, ms: 0, move: 0, max: 0, up: 0, t0: P[i - 1].t, t1: P[i - 1].t});
-    const s = out[k], d = cum[i] - cum[i - 1], dt = P[i].t - P[i - 1].t;
+    const s = out[k], d = cum[i] - cum[i - 1], dt = pauseBetween(pauses, P[i - 1].t, P[i].t) ? 0 : P[i].t - P[i - 1].t;
     s.d += d; s.ms += dt; s.t1 = P[i].t;
     if (dt > 0 && dt < 60000 && d / (dt / 1000) >= 1) s.move += dt;
     s.max = Math.max(s.max, vmax[i]);
@@ -2075,7 +2092,7 @@ function ridesHistory(rides) {
     weeks: [...weeks.values()].sort((a, b) => a.week < b.week ? 1 : -1)};
 }
 /** סיכום של רכיבה שלמה: אותו חישוב כקטע אחד */
-function rideSummary(points) { return rideSplits(points, {parts: 1})[0] || null; }
+function rideSummary(points, pauses) { return rideSplits(points, {parts: 1}, pauses)[0] || null; }
 function cropRect(w, h, z, fx, fy) {
   const s = Math.min(w, h) / Math.max(1, z || 1);
   return {sx: Math.round(clamp((fx ?? .5) * w - s / 2, 0, w - s)), sy: Math.round(clamp((fy ?? .5) * h - s / 2, 0, h - s)), s: Math.round(s)};
@@ -2100,6 +2117,6 @@ return {
   WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, NAME_HE, nameHe, SKI_PREFS, skiPref, routeOpts, POWER, netAllowed, powerPlan,
   meetMark, meetActive, meetCancel, tripSummary,
   DOC_CATS, DOC_MAX, DOC_MIME, docExt, docMime, docIsImage, docGuessCat, docTitle, docNew, docFileName, docsView, actDocs, sizeText,
-  PLACE_ICONS, placeNew, planEl, planRange, planRangeStr, planTap, routeTo, planProgress, routePoints, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
+  PLACE_ICONS, placeNew, planEl, planRange, planRangeStr, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
 };
 });
