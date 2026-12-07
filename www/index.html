@@ -440,14 +440,14 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
 </div></dialog>
 <dialog id="dlg-plan" class="full" aria-label="עריכת תוכנית"><div class="dlg-head"><button class="btn" type="button" id="pe-close">סגירה</button><h2 id="pe-h">תוכנית</h2><button class="btn primary" type="button" id="pe-save">שמירה</button></div>
   <div id="ed-map"><canvas id="ed-cv" aria-label="מפה לבחירת מסלולים"></canvas>
-    <div class="ed-diff" id="pe-diff" aria-label="רמת קושי"></div>
+    <div class="ed-diff" id="pe-diff" aria-label="רמת קושי" hidden></div>
     <div class="ed-zoom"><button type="button" data-ez="in" aria-label="הגדלה">+</button><button type="button" data-ez="out" aria-label="הקטנה">−</button></div></div>
   <div id="ed-panel">
     <div class="ed-cur" id="pe-cur"></div>
     <div class="ed-sum" id="pe-sum"></div>
     <ul class="ed-list" id="pe-list"></ul>
-    <div class="field"><label for="pe-day">יום בלו״ז</label><select id="pe-day"></select></div>
-    <div class="btns"><button class="btn" type="button" id="pe-fill">🔗 השלמת כל החיבורים</button><button class="btn" type="button" id="pe-loop">🔄 סיבוב אוטומטי</button><button class="btn del" type="button" id="pe-clear">ניקוי</button></div>
+    <div class="field" hidden><label for="pe-day">יום בלו״ז</label><select id="pe-day"></select></div>
+    <div class="btns"><button class="btn" type="button" id="pe-fill" hidden>🔗 השלמת כל החיבורים</button><button class="btn" type="button" id="pe-loop">🔄 סיבוב אוטומטי</button><button class="btn del" type="button" id="pe-clear">ניקוי</button></div>
   </div></dialog>
 <dialog id="dlg-crop" aria-label="גזירת תמונה"><div class="dlg"><h2>✂️ מה ייכנס לעיגול</h2>
   <div class="note" style="margin-top:-6px">גוררים את התמונה, מגדילים בשתי אצבעות או בפס</div>
@@ -475,7 +475,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 4;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 5;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -3021,18 +3021,28 @@ let PE = null;
 gestures(EV, {draw: () => edDraw(true), tap: (x, y) => {
   const h = hitTest(EV, x, y, {});
   if(!h || h.kind !== 'el') return;
-  PE.els.push(h.id); PE.sel = PE.els.length - 1; navigator.vibrate?.(15); peRender();
+  // אופניים (בקשת נדב 7.12.2026): לחיצה על הקו האחרון חותכת, מחוץ לחלק שנבחר בוחרת את החצי השני, וקו שנכנסים אליו באמצע מתפצל לפי הצד שלוחצים
+  const r = ל.planTap(G, PE.els, h.id, toLL(EV, x, y), ropts()); if(!r) return;
+  peDo(r.t, r.el, r.els); navigator.vibrate?.(15);
 }});
+/** כל פעולה בעורך נרשמת (הוספה, חיתוך, צד שני, סיבוב, ניקוי). ✕ על פעולה = "הקודם": חוזרים למצב שלפניה */
+function peDo(t, el, els){ PE.hist.push({t, el, els: [...els], idx: els.length - 1}); PE.els = [...els]; PE.sel = PE.els.length - 1; peRender(); }
+function peBack(j){
+  const old = {hist: PE.hist.slice(), els: PE.els.slice()};
+  PE.hist = PE.hist.slice(0, j); PE.els = j ? [...PE.hist[j - 1].els] : []; PE.sel = PE.els.length - 1; peRender();
+  if(old.hist.length - j > 1) toast(`בוטלו ${old.hist.length - j} פעולות`, {undo: () => { PE.hist = old.hist; PE.els = old.els; PE.sel = PE.els.length - 1; peRender(); }});
+}
+const PE_IC = {add: '➕', cut: '✂️', side: '↔️', loop: '🔄', clear: '🧹'}, PE_HE = {add: '', cut: 'חיתוך: ', side: 'הצד השני: ', loop: 'סיבוב אוטומטי', clear: 'ניקוי'};
 function edDraw(now){
   if(!PE) return;
   const c = ל.planCompile(G, PE.els, ropts());
   // מסלול שנכנסים אליו באמצע (16 ← 10) או יוצאים ממנו באמצע: מסמנים רק את החלק שבתוכנית (בקשת נדב 6.12.2026)
-  const f = () => drawMap(EV, {route: c.edges, sel: PE.els[PE.sel], selEdges: c.legs[PE.sel]?.edges, markEdges: c.legs.flatMap(l => l.edges)});
+  const f = () => drawMap(EV, {route: c.edges, sel: PE.els[PE.sel] && ל.planEl(PE.els[PE.sel]), selEdges: c.legs[PE.sel]?.edges, markEdges: c.legs.flatMap(l => l.edges)});
   if(now === true) f(); else requestDraw(EV, {draw: f});
 }
 function openPlanEditor(id){
   const p = live(D.plans).find(x => x.id === id); if(!p) return;
-  PE = {p, els: [...(p.els || [])], day: p.day || '', sel: (p.els || []).length - 1};
+  PE = {p, els: [...(p.els || [])], day: p.day || '', sel: (p.els || []).length - 1, hist: (p.els || []).map((it, i) => ({t: 'add', el: ל.planEl(it), els: p.els.slice(0, i + 1), idx: i}))};
   $('pe-h').textContent = p.name;
   $('pe-day').innerHTML = '<option value="">בלי</option>' + ל.TRIP.days.map(d => `<option value="${d}"${d === PE.day ? ' selected' : ''}>${esc(dayLetter(d))} · ${esc(dayShort(d))}</option>`).join('');
   $('dlg-plan').showModal();
@@ -3055,33 +3065,29 @@ function peRender(){
   $('pe-diff').innerHTML = [[2, 'כחול ואדום'], [3, 'כולל שחור']].map(([v, n]) => `<button type="button" data-df="${v}" class="${+pref('maxDiff') === v || (v === 2 && +pref('maxDiff') < 2) ? 'on' : ''}">${n}</button>`).join('');
   const x = PE.els[PE.sel] != null && G.el(PE.els[PE.sel]);
   $('pe-cur').innerHTML = x ? `${diffBadge(x)}<span class="n"><b>${PE.sel + 1}. ${esc(ל.elName(x))}</b><span class="muted">${elInfo(x)}</span></span>${PE.sel === PE.els.length - 1 ? '<button class="btn" type="button" data-pe="undo">↶ ביטול האחרון</button>' : ''}`
-    : '<span class="n">👆 לוחצים על מסלול או רכבל במפה, לפי הסדר שבו עולים ורוכבים. מסלולי חיבור בלי מספר נכנסים לבד.</span>';
+    : '<span class="n">👆 לוחצים על שבילים ורחובות במפה, לפי הסדר. לחיצה נוספת על האחרון: חיתוך במקום שלוחצים. חיבורים קצרים נכנסים לבד.</span>';
   $('pe-sum').innerHTML = PE.els.length ? `${s.valid ? '✅' : '⚠️'} ${bdi(km(s.dist) + ' ק״מ')} · ↓ ${bdi(s.down.toLocaleString() + ' מ׳')} · ⏱ ${bdi(Math.round(s.sec / 60) + ' דק׳')} · ${s.lifts} רכבלים${s.loop ? ' · 🔄 מעגלי' : ''}${s.area ? ' · ' + esc(s.area) : ''}` : '';
-  $('pe-list').innerHTML = PE.els.map((el, i) => {
-    const y = G.el(el), pr = bad.get(i), leg = c.legs[i];
-    const full = y && !y.t ? ל.lineLen(y.g) : 0, used = leg ? leg.edges.reduce((t, k) => t + G.edges[k].len, 0) : 0;
-    const pt = full && used && used < full - 60 ? `<span class="lk">✂️ רק ${bdi(Math.round(used) + ' מ׳')} מתוך ${bdi(Math.round(full) + ' מ׳')}: ${leg.edges[0] !== ל.elChain(G, el)?.edges[0] ? 'נכנסים באמצע' : 'מההתחלה'}${G.edges[leg.edges[leg.edges.length - 1]].to !== ל.elChain(G, el)?.nodes.at(-1) ? ', יוצאים באמצע' : ''}</span>` : '';
-    const lk = pt + (leg?.link?.length && leg.link.some(k => G.edges[k].kind === 'piste') ? `<span class="lk">🔗 דרך מסלול חיבור (${bdi(Math.round(leg.link.reduce((t, k) => t + G.edges[k].len, 0)) + ' מ׳')})</span>` : '');
-    let sug = '';
-    if(pr && pr.gap){ const sg = ל.planSuggest(G, PE.els, i, o); sug = sg && sg.els.length ? `<button type="button" class="sug" data-pe="sug:${i}">💡 להוסיף לפני: ${esc(sg.names.slice(0, 3).join(' ← '))}${sg.names.length > 3 ? ` ועוד ${sg.names.length - 3}` : ''} (${Math.round(sg.sec / 60)} דק׳)</button>` : ''; }
-    return `<li class="${pr ? 'bad' : ''}${i === PE.sel ? ' sel' : ''}" data-pi="${i}"><span>${i + 1}.</span>${y ? diffBadge(y) : ''}<span class="n">${esc(y ? ל.elName(y) : el)}${lk}${pr ? `<br><small style="color:var(--bad)">${esc(pr.text)}</small><br>${sug}` : ''}</span>
-    <button type="button" data-pe="up:${i}" aria-label="למעלה"${i ? '' : ' disabled'}>▲</button><button type="button" data-pe="down:${i}" aria-label="למטה"${i < PE.els.length - 1 ? '' : ' disabled'}>▼</button><button type="button" data-pe="del:${i}" aria-label="הסרה">✕</button></li>`; }).join('');
+  // רשימת הפעולות (כל פעולה, לא רק שבילים). ✕ = חזרה למצב שלפני הפעולה
+  const lastFor = new Map(); PE.hist.forEach((h, j) => lastFor.set(h.idx, j));
+  $('pe-list').innerHTML = PE.hist.map((h, j) => {
+    const y = h.el && G.el(h.el), it = h.els[h.idx], leg = j === PE.hist.length - 1 || lastFor.get(h.idx) === j ? c.legs[h.idx] : null;
+    const used = leg ? leg.edges.reduce((t, k) => t + G.edges[k].len, 0) : 0, pr = lastFor.get(h.idx) === j && PE.els[h.idx] === it ? bad.get(h.idx) : null;
+    const lk = (used ? `<span class="lk">${bdi(km(used) + ' ק״מ')}${it && String(it).includes('~') ? ' · קטע מהקו' : ''}</span>` : '') + (leg?.link?.length ? `<span class="lk">🔗 חיבור ${bdi(Math.round(leg.link.reduce((t, k) => t + G.edges[k].len, 0)) + ' מ׳')}</span>` : '');
+    return `<li class="${pr ? 'bad' : ''}${j === PE.hist.length - 1 ? ' sel' : ''}" data-hi="${j}"><span>${j + 1}.</span><span>${PE_IC[h.t] || '•'}</span><span class="n">${esc(PE_HE[h.t] || '')}${y ? esc(ל.elName(y)) : ''}${lk}${pr ? `<br><small style="color:var(--bad)">${esc(pr.text)}</small>` : ''}</span>
+    <button type="button" data-pe="back:${j}" aria-label="ביטול הפעולה (חזרה למצב שלפניה)">✕</button></li>`; }).join('');
   edDraw();
 }
 $('pe-diff').onclick = e => { const b = e.target.closest('[data-df]'); if(b){ setPref('maxDiff', +b.dataset.df); peRender(); } };
 $('dlg-plan').querySelector('.ed-zoom').onclick = e => { const b = e.target.closest('[data-ez]'); if(!b) return; viewFit(EV); zoomAt(EV, b.dataset.ez === 'in' ? 1.6 : .625, EV.W / 2, EV.H / 2); edDraw(); };
-$('pe-cur').onclick = e => { if(e.target.closest('[data-pe="undo"]')){ PE.els.pop(); PE.sel = PE.els.length - 1; peRender(); } };
+$('pe-cur').onclick = e => { if(e.target.closest('[data-pe="undo"]') && PE.hist.length) peBack(PE.hist.length - 1); };
 $('pe-list').onclick = e => {
   const b = e.target.closest('[data-pe]');
-  if(!b){ const li = e.target.closest('[data-pi]'); if(li){ PE.sel = +li.dataset.pi; edFocus(PE.els[PE.sel]); peRender(); } return; }
-  const [k, si] = b.dataset.pe.split(':'), i = +si;
-  if(k === 'sug'){ const sg = ל.planSuggest(G, PE.els, i, ropts()); if(sg){ PE.els.splice(i, 0, ...sg.els); PE.sel = i + sg.els.length; toast(`✓ נוספו ${sg.els.length}: ${sg.names.join(' ← ')}`, {ms: 5000}); } peRender(); return; }
-  if(k === 'del'){ PE.els.splice(i, 1); if(PE.sel >= i) PE.sel = Math.max(0, PE.sel - 1); }
-  else { const j = k === 'up' ? i - 1 : i + 1; [PE.els[i], PE.els[j]] = [PE.els[j], PE.els[i]]; PE.sel = j; }
-  peRender();
+  if(!b){ const li = e.target.closest('[data-hi]'); if(li){ const h = PE.hist[+li.dataset.hi]; if(h?.el) edFocus(h.el); } return; }
+  const [k, si] = b.dataset.pe.split(':');
+  if(k === 'back') peBack(+si);
 };
 $('pe-fill').onclick = () => { const n = PE.els.length; PE.els = ל.planFill(G, PE.els, ropts()); peRender(); toast(PE.els.length > n ? `✓ נוספו ${PE.els.length - n} חיבורים` : 'אין מה להשלים'); };
-$('pe-clear').onclick = async () => { if(PE.els.length && await sure('לנקות את כל התוכנית?', 'ניקוי')){ PE.els = []; peRender(); } };
+$('pe-clear').onclick = () => { if(PE.els.length) peDo('clear', null, []); };
 $('pe-loop').onclick = async () => {
   const r = await ask('🔄 סיבוב אוטומטי', [{label: 'כמה דקות', value: '120', num: true, req: true}], {ok: 'בנייה', note: 'מתחיל ' + (PE.els.length ? 'מתחילת התוכנית' : myPos() ? 'מהמיקום שלי' : 'מהבית') + ' וחוזר אליה'});
   if(!r) return;
@@ -3092,7 +3098,7 @@ $('pe-loop').onclick = async () => {
   const seen = coverageAll().count;
   const L = start != null && ל.planLoop(G, start, r[0], Object.assign(ropts(), {seen}));
   if(!L) return toast('לא נמצא סיבוב', {err: true});
-  PE.els = L.els; peRender(); toast(`✓ ${Math.round(L.sec / 60)} דק׳, ${km(L.skiDist)} ק״מ רכיבה`);
+  peDo('loop', null, L.els); toast(`✓ ${Math.round(L.sec / 60)} דק׳, ${km(L.skiDist)} ק״מ רכיבה`);
 };
 $('pe-close').onclick = async () => {
   if(JSON.stringify(PE.els) !== JSON.stringify(PE.p.els || []) && !(await sure('לצאת בלי לשמור?', 'יציאה', {no: 'להישאר'}))) return;
