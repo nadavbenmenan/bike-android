@@ -476,7 +476,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 7;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 8;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -2483,12 +2483,24 @@ function friendsLive(){
 let NAV = null;
 function navStartR(r, name, planId){
   if(!r || !r.edges || !r.edges.length) return toast('כבר שם 🙂');
-  NAV = {compiled: r, st: ל.navStart(r), name, planId: planId || null, view: null};
-  if(planId) mapTab = planId;
+  NAV = {compiled: r, st: ל.navStart(r), name, planId: planId || null, view: null, t0: Date.now(), lastT: Date.now()};
+  if(planId){ mapTab = planId; store(NAV_KEY, JSON.stringify({planId, name, t0: NAV.t0})); }
   popClose(); fitRoute(r.edges); navTick(); renderMap(); mapDraw();
   speak('מתחילים ניווט ל' + name);
+  // תוכנית = אימון (בקשת נדב 7.12.2026): אם אין רכיבה פעילה היא מתחילה, והשירות ברקע עוקב אחרי המסלול גם כשהמסך כבוי
+  if(planId){ if(!rideNow()) rideStart(); else trackSync(); }
 }
-function navStop(){ NAV = null; renderMap(); mapDraw(); }
+function navStop(){ const had = NAV && NAV.planId; NAV = null; store(NAV_KEY, null); renderMap(); mapDraw(); if(had) trackSync(); }
+const NAV_KEY = PFX + 'ניווט';
+/** פתיחה מחדש (האפליקציה נסגרה באמצע): ממשיכים את הניווט, ומעדכנים את ההתקדמות מכל הנקודות שנאספו מאז שהתחיל */
+function navRestore(){
+  const s = storeJson(NAV_KEY, null); if(!s || NAV) return;
+  const p = live(D.plans).find(x => x.id === s.planId);
+  if(!p || !rideNow() || Date.now() - s.t0 > 12 * 3600e3){ store(NAV_KEY, null); return; }
+  const c = ל.planCompile(G, p.els || [], ropts()); if(!c.edges.length) return;
+  NAV = {compiled: c, st: ל.navStart(c), name: s.name, planId: s.planId, view: null, t0: s.t0, lastT: s.t0 - 1};
+  mapTab = s.planId; navTick(); renderMap();
+}
 function navToPoint(pt, name){
   const me = myPos(); if(!me){ meWant = false; liveOn(true); return toast('📍 עוד אין מיקום. רגע ונסו שוב', {err: true}); }
   const r = ל.planAtoB(G, me, pt, ropts()); if(!r) return toast('לא נמצאה דרך מותרת', {err: true});
@@ -2504,8 +2516,18 @@ function navToEl(el){
 function navToMeet(){ const m = ל.meetActive(grp('meet'), Date.now()); if(m) navToPoint(m, m.name); }
 function navTick(){
   if(!NAV) return;
-  const p = myPos(); if(!p) return;
-  const r = ל.navUpdate(G, NAV.compiled, NAV.st, {lat: p.lat, lon: p.lon}, Date.now());
+  // כל הנקודות מאז הפעם הקודמת (גם מה שנאסף כשהמסך היה כבוי), ולא רק המיקום האחרון
+  const pts = track.pts.filter(q => q.t > (NAV.lastT || 0));
+  let r;
+  if(pts.length){
+    r = ל.planProgress(G, NAV.compiled, pts, NAV.st); NAV.lastT = pts[pts.length - 1].t;
+    if(!r.view){ return; }
+    // אחרי זמן ברקע: מתריעים רק על מה שעדיין נכון עכשיו (לא על סטייה ישנה)
+    const fresh = Date.now() - NAV.lastT < 60e3; r.events = fresh ? r.events.filter(e => Date.now() - e.t < 60e3) : [];
+  } else {
+    const p = myPos(); if(!p) return;
+    r = ל.navUpdate(G, NAV.compiled, NAV.st, {lat: p.lat, lon: p.lon}, Date.now());
+  }
   NAV.st = r.st; NAV.view = r.view;
   for(const ev of r.events){
     if(ev.type === 'off' && pref('offRoute')){ navigator.vibrate?.([300, 150, 300]); speak('סטית מהמסלול'); notifyNow('⚠️ סטייה מהמסלול', `${Math.round(ev.d)} מ׳ מהמסלול של ${NAV.name}`, 'ski'); }
@@ -2581,12 +2603,20 @@ function shareCfg(){
   return {apiKey: CLOUD_CFG.apiKey, projectId: CLOUD_CFG.projectId, gid: g, uid: CL.user.uid, refresh: CL.user.refreshToken,
     moving: pp.share.moving, still: pp.share.still, jump: pp.share.jump, moveM: pp.share.moveM, minSec: pp.share.minSec, battery: !!pref('shareBattery')};
 }
+/** מה שהשירות ברקע מקבל. בניווט לפי תוכנית: גם נקודות המסלול, כדי שימשיך לעקוב כשהמסך כבוי (7.12.2026) */
+function trackCfg(){
+  const pp = ל.powerPlan(D.config, groupSize(), 0), sh = shareCfg();
+  const c = {gpsMs: pp.gpsMs, stillGpsMs: (ל.POWER[pp.profile] || ל.POWER.normal).stillGpsMs, gpsMinM: pp.gpsMinM, title: '🚴 רכיבה פעילה', since: rideNow()?.t0 || Date.now(), share: sh ? JSON.stringify(sh) : ''};
+  if(NAV && NAV.planId) Object.assign(c, {route: ל.routePoints(G, NAV.compiled.edges, 15), routeName: NAV.name, routeAt: NAV.at || NAV.t0, routeK: 0});
+  return c;
+}
+/** עדכון השירות ברקע (התחלת ניווט, עריכה, סיום) כשהרכיבה כבר רצה */
+async function trackSync(){ if(NATIVE && recRunning) try{ await NPhone.trackStart(trackCfg()); }catch(e){} }
 async function recStart(manual){
   if(NATIVE){
     try{ const p = await NPhone.locPerm(); if(!p?.granted){ toast('צריך לאשר מיקום (הגדרות ← טלפון והרשאות)', {err: true}); return false; } }catch(e){ return false; }
     const pp = ל.powerPlan(D.config, groupSize(), 0), sh = shareCfg();
-    try{ await NPhone.trackStart({gpsMs: pp.gpsMs, stillGpsMs: (ל.POWER[pp.profile] || ל.POWER.normal).stillGpsMs, gpsMinM: pp.gpsMinM, title: '🚴 רכיבה פעילה', since: rideNow()?.t0 || Date.now(),
-      share: sh ? JSON.stringify(sh) : ''}); }catch(e){ toast('ההקלטה לא התחילה: ' + (e.message || e), {err: true}); return false; }
+    try{ await NPhone.trackStart(trackCfg()); }catch(e){ toast('ההקלטה לא התחילה: ' + (e.message || e), {err: true}); return false; }
     recRunning = true; store(PFX + 'שיתוף-ברקע', JSON.stringify(sh || null));
   } else {
     if(!navigator.geolocation){ toast('אין מיקום בדפדפן הזה', {err: true}); return false; }
@@ -2639,6 +2669,7 @@ async function rideStop(why, at){
   r.t1 = at || Date.now(); r.why = why || 'button';
   if(track.day !== r.day && NATIVE){ try{ const x = await NPhone.trackRead({day: r.day, from: 0}); track = {day: r.day, pts: JSON.parse(x.points || '[]'), from: x.total}; }catch(e){} }
   r.dist = Math.round(rideDist(r)); r.sec = Math.round((r.t1 - r.t0) / 1000); r.id = 'r' + r.t0;
+  if(NAV && NAV.planId){ try{ navTick(); }catch(e){} r.plan = NAV.planId; r.planName = NAV.name; r.planPct = Math.round((NAV.view?.progress || 0) * 100); NAV = null; store(NAV_KEY, null); }
   store(RIDES_KEY, JSON.stringify([...ridesAll().filter(x => x.id !== r.id), r].slice(-500)));
   store(RIDE_KEY, null);
   if(recRunning || NATIVE) await recStop(true);
@@ -2847,7 +2878,7 @@ function rideRender(){
   const {r, pts, mode} = RD, all = ל.rideSummary(pts);
   const mins = ms => ms >= 3600e3 ? hms(ms) : hms(ms).slice(2);
   let h = `<div class="tiles">${tileH('⏱', 'זמן', hms(r.sec * 1000))}${tileH('📏', 'מרחק', bdi(km(all ? all.d : r.dist)) + ' <small>ק״מ</small>')}${tileH('〽️', 'ממוצע בתנועה', bdi(all ? all.avg.toFixed(1) : '–') + ' <small>קמ״ש</small>')}
-    ${tileH('🏎️', 'שיא', bdi(all ? all.max.toFixed(1) : '–') + ' <small>קמ״ש</small>')}${tileH('🚴', 'זמן בתנועה', all ? hms(all.move) : '–')}${tileH('⛰️', 'עלייה', bdi((all ? all.up : 0) + ' מ׳'))}</div>`;
+    ${tileH('🏎️', 'שיא', bdi(all ? all.max.toFixed(1) : '–') + ' <small>קמ״ש</small>')}${tileH('🚴', 'זמן בתנועה', all ? hms(all.move) : '–')}${tileH('⛰️', 'עלייה', bdi((all ? all.up : 0) + ' מ׳'))}${r.plan ? tileH('🗺️', esc(r.planName || 'תוכנית'), bdi(r.planPct + '%') + ' <small>מהתוכנית</small>') : ''}</div>`;
   if(!all) return $('rd-body').innerHTML = h + '<div class="note">אין נקודות מיקום לרכיבה הזו</div>';
   const sp = ל.rideSplits(pts, mode === 'km' ? {km: 5} : {parts: mode === 'q' ? 4 : 2});
   const name = s => mode === 'km' ? `${s.i * 5}–${bdi(km(s.i * 5000 + s.d))}` : (mode === 'q' ? ['רבע 1', 'רבע 2', 'רבע 3', 'רבע 4'] : ['חצי 1', 'חצי 2'])[s.i];
@@ -3121,7 +3152,9 @@ $('pe-save').onclick = () => {
   if(day) for(const a of ל.dayActs(D.sched, day)) if(a.kind === 'ski' && !a.plan) recs.push(Object.assign({}, a, {plan: p.id}));
   savePlans([p]); if(recs.length) saveSched(recs);
   // עריכה תוך כדי ניווט: ממשיכים מהמקום שבו אני, לפי התוכנית המעודכנת
-  if(NAV && NAV.planId === p.id){ NAV.compiled = ל.planCompile(G, p.els, ropts()); NAV.st = ל.navStart(NAV.compiled); NAV.view = null; navTick(); renderMap(); mapDraw(); }
+  if(NAV && NAV.planId === p.id){ NAV.compiled = ל.planCompile(G, p.els, ropts()); NAV.st = ל.navStart(NAV.compiled); NAV.view = null; NAV.at = Date.now();
+    // ההתקדמות לפי התוכנית החדשה: מהנקודות מתחילת הניווט
+    NAV.lastT = NAV.t0 - 1; navTick(); renderMap(); mapDraw(); trackSync(); }
   $('dlg-plan').close(); PE = null; toast('✓ נשמר' + (recs.length ? ' ושויך ל' + dayLetter(day) : ''));
 };
 
@@ -3581,7 +3614,7 @@ show(SCREENS.includes(location.hash.slice(1)) ? location.hash.slice(1) : D.confi
 document.documentElement.classList.remove('booting');
 if(NEW_USER) onboard();
 nativeInit();
-recAuto();
+recAuto().then(navRestore);
 setTimeout(() => wxLoad(), 1200);
 if(LOCAL){
   updBadge(); setTimeout(() => checkUpdate(), 2500); backupDaily();

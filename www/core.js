@@ -943,6 +943,33 @@ function planTap(G, els, el, at, o) {
   }
   return {els: [...els, el], t: 'add', el};
 }
+/** ניווט על כל הנקודות שנאספו (גם כשהמסך היה כבוי): מריץ את navUpdate נקודה אחרי נקודה.
+ *  מחזיר {st, view, events} כמו navUpdate, ו-pct = כמה מהתוכנית נרכב (0..1) */
+function planProgress(G, compiled, points, st, o) {
+  st = st || navStart(compiled); let view = null; const events = [];
+  for (const p of points) {
+    if (p.acc != null && p.acc > 40) continue;
+    const r = navUpdate(G, compiled, st, {lat: p.lat, lon: p.lon}, p.t, o);
+    st = r.st; if (r.view) view = r.view; events.push(...r.events.map(e => Object.assign({t: p.t}, e)));
+  }
+  return {st, view, events, pct: view ? view.progress : 0};
+}
+/** נקודות המסלול לשירות ברקע: [[lat, lon], ...], נקודה בערך כל stepM מטר */
+function routePoints(G, eids, stepM) {
+  stepM = stepM || 15; const out = []; let acc = Infinity;
+  for (const i of eids) for (const q of G.edges[i].g) {
+    const last = out[out.length - 1];
+    if (last) {
+      const d = dist(last, q);
+      if (d > stepM * 2) { const n = Math.floor(d / stepM); for (let k = 1; k < n; k++) out.push([+(last[0] + (q[0] - last[0]) * k / n).toFixed(6), +(last[1] + (q[1] - last[1]) * k / n).toFixed(6)]); acc = 0; }
+      else { acc += d; if (acc < stepM) continue; }
+    }
+    out.push([+q[0].toFixed(6), +q[1].toFixed(6)]); acc = 0;
+  }
+  const lastE = eids.length && G.edges[eids[eids.length - 1]].g, end = lastE && lastE[lastE.length - 1];
+  if (end && out.length && (out[out.length - 1][0] !== +end[0].toFixed(6) || out[out.length - 1][1] !== +end[1].toFixed(6))) out.push([+end[0].toFixed(6), +end[1].toFixed(6)]);
+  return out;
+}
 /** משלים חיבורים חסרים במסלול מהיר (מחזיר רשימת אלמנטים חדשה) */
 function planFill(G, els, o) {
   const out = [els[0]];
@@ -2073,6 +2100,6 @@ return {
   WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, NAME_HE, nameHe, SKI_PREFS, skiPref, routeOpts, POWER, netAllowed, powerPlan,
   meetMark, meetActive, meetCancel, tripSummary,
   DOC_CATS, DOC_MAX, DOC_MIME, docExt, docMime, docIsImage, docGuessCat, docTitle, docNew, docFileName, docsView, actDocs, sizeText,
-  PLACE_ICONS, placeNew, planEl, planRange, planRangeStr, planTap, routeTo, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
+  PLACE_ICONS, placeNew, planEl, planRange, planRangeStr, planTap, routeTo, planProgress, routePoints, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
 };
 });
