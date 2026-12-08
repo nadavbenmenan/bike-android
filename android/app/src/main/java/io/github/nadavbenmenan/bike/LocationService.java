@@ -272,8 +272,7 @@ public class LocationService extends Service {
     /** מילה אחת בקול (אם הקול דלוק בהגדרות). גם כשהאפליקציה פתוחה: ההשהייה האוטומטית קורית כאן */
     void word(String w) {
         if (!voice) return;
-        if (tts == null) tts = new android.speech.tts.TextToSpeech(this, st -> { ttsReady = st == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) { tts.setLanguage(new Locale("he", "IL")); tts.speak(w, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "w"); } });
-        else if (ttsReady) tts.speak(w, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "w");
+        Speech.say(this, w);   // קצב רגיל, ניקוד, בלי לעצור מוזיקה (8.12.2026)
     }
 
     void onPoint(Location l) {
