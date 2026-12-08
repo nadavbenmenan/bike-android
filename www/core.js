@@ -631,7 +631,7 @@ function edgeOk(G, e, o) {
   if (o.avoid && o.avoid.has && o.avoid.has(e.el)) return false;
   if (e.kind === 'lift' && o.status && o.status[e.el] === 'closed') return false;
   if (e.kind === 'lift' && !e.up && o.noDown) return false;
-  if (o.pass === 'local' && e.el) { const x = G.el(e.el); if (x && G.map.areas[x.a]?.pass !== 'local') return false; }
+  if (o.pass === 'local' && e.el) { const x = G.el(e.el); if (x && x.a && G.map.areas[x.a]?.pass !== 'local') return false; }   // אופניים: לשבילים אין אזור
   return true;
 }
 const edgeCost = (G, e, o) => e.sec + (e.kind === 'lift' ? (o?.wait ?? G.opts.wait) : 0) + (e.kind === 'walk' ? 30 : 0) + (e.against ? e.sec * 1.5 : 0);
@@ -707,10 +707,11 @@ function nearestEdge(G, lat, lon, kinds, eids, maxD) {
   if (eids) list = eids.map(i => G.edges[i]);
   else if (maxD != null && maxD <= 200 && G.eGrid) {
     // מהאינדקס: התאים מסביב (כל תא ~220 מ׳, תא אחד לכל כיוון מכסה 200 מ׳)
-    const a = Math.floor(lat / G.cell), b = Math.floor(lon / G.cell), ids = new Set();
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const id of G.eGrid.get((a + i) + ',' + (b + j)) || []) ids.add(id);
+    // אופניים: מפתח מספרי ותא של ~50 מ׳ (באג עד 8.12.2026: חיפוש במחרוזת לא מצא אף קו, ו"איפה אני" לא עבד). כמה תאים לכל כיוון לפי המרחק
+    const a = Math.floor(lat / G.cell), b = Math.floor(lon / G.cell), ids = new Set(), R = Math.ceil(maxD / (G.cell * 94000)) || 1;
+    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) for (const id of G.eGrid.get((a + i) * 1e6 + (b + j)) || []) ids.add(id);
     list = [...ids].map(i => G.edges[i]);
-  } else list = G.edges;
+  } else list = G.edges.filter(e => !e.dead);
   for (const e of list) {
     if (kinds && !kinds.includes(e.kind)) continue;
     if (e.rev && !eids) continue;
@@ -812,7 +813,7 @@ function planCompile(G, els, o) {
     if (x.t && o?.status?.[x.id] === 'closed') problems.push({i: k, text: 'הרכבל סגור'});
     if (!x.t && DIFF[x.d] > (o?.maxDiff ?? 3)) problems.push({i: k, text: 'קשה מהרמה שנבחרה'});
     const rg = planRange(els[k]), chR = rg && elChain(G, el);
-    const nearN = p => chR.nodes.reduce((b, v) => { const d = dist([G.nodes[v].lat, G.nodes[v].lon], p); return d < b.d ? {v, d} : b; }, {v: chR.nodes[0], d: Infinity}).v;
+    const nearN = p => pointNode(G, el, p);   // הנקודה המדויקת (8.12.2026)
     const rA = rg ? nearN(rg.a) : null, rB = rg ? nearN(rg.b) : null;
     const entries = rg ? [rA] : entryNodes(G, el);
     let link = null;
@@ -853,7 +854,7 @@ function planCompile(G, els, o) {
     let goal = rg ? (D.has(rB) && rB !== cur ? rB : null) : null;
     if (rg && goal == null) { problems.push({i: k, text: 'לא נוסעים ב"' + elName(x) + '" בכיוון הזה'}); legs.push({el, edges: [], link: link || null}); continue; }
     const nxR = els[k + 1] ? planRange(els[k + 1]) : null;
-    const nxEntries = rg ? null : els[k + 1] ? (nxR ? [(() => { const c2 = elChain(G, nxR.el); return c2.nodes.reduce((b, v) => { const d = dist([G.nodes[v].lat, G.nodes[v].lon], nxR.a); return d < b.d ? {v, d} : b; }, {v: c2.nodes[0], d: Infinity}).v; })()] : entryNodes(G, els[k + 1])) : null;
+    const nxEntries = rg ? null : els[k + 1] ? (nxR ? [pointNode(G, nxR.el, nxR.a)] : entryNodes(G, els[k + 1])) : null;
     const reach = [...D.keys()].sort((a, b) => D.get(a) - D.get(b));
     const canExit = v => v !== cur;     // נוסעים לפחות קטע אחד באלמנט (מרכבל יורדים רק בתחנה השנייה)
     // יציאה: הצומת שממנו הכי מהר נכנסים לבא, ישירות או בקישור (הליכה / מסלול חיבור בלי מספר)
@@ -904,6 +905,37 @@ function planRangeStr(G, el, na, nb) {
   const A = G.nodes[na], B = G.nodes[nb];
   return `${planEl(el)}~${A.lat.toFixed(6)},${A.lon.toFixed(6)}~${B.lat.toFixed(6)},${B.lon.toFixed(6)}`;
 }
+/** צומת בנקודה מדויקת על קו (בקשת נדב 8.12.2026: חותכים במקום שלוחצים, ולא בצומת הקרוב, שברחוב יכול להיות רחוק).
+ *  צומת קיים עד 6 מ׳: הוא. אחרת מפצלים את הקשת (ואת ההפוכה שלה) לשתיים, באותו אורך ובאותה גאומטריה. רכבל: רק בתחנות. משנה את G */
+function pointNode(G, el, p) {
+  const ch = elChain(G, el); if (!ch) return null;
+  let bn = null;
+  for (const v of ch.nodes) { const d = dist([G.nodes[v].lat, G.nodes[v].lon], p); if (!bn || d < bn.d) bn = {v, d}; }
+  if (G.el(el)?.t || bn.d <= 6) return bn.v;
+  let be = null;
+  for (const i of ch.edges) { const r = nearOnLine(G.edges[i].g, p[0], p[1]); if (!be || r.d < be.r.d) be = {i, r}; }
+  const e = G.edges[be.i], g = e.g, L = lineLen(g), {i: si, f} = be.r;
+  if (be.r.d > 80) return bn.v;
+  const q = [g[si][0] + (g[si + 1][0] - g[si][0]) * f, g[si][1] + (g[si + 1][1] - g[si][1]) * f];
+  const l1 = lineLen([...g.slice(0, si + 1), q]);
+  if (l1 < 6) return e.from;
+  if (L - l1 < 6) return e.to;
+  const id = G.nodes.length; G.nodes.push({id, lat: q[0], lon: q[1], out: [], in: []});
+  const g1 = [...g.slice(0, si + 1), q], g2 = [q, ...g.slice(si + 1)], pe = e.pe ?? e.part + 1, pm = e.part + (pe - e.part) * (l1 / (L || 1));
+  const list = G.byEl.get(el), drop = (a, k) => { const j = a.indexOf(k); if (j >= 0) a.splice(j, 1); };
+  const gkey = (la, lo) => { const a = Math.floor(la / G.cell), b = Math.floor(lo / G.cell); return typeof G.eGrid.keys().next().value === 'number' ? a * 1e6 + b : a + ',' + b; };
+  const kill = k => { const o = G.edges[k]; o.dead = true; drop(G.nodes[o.from].out, k); drop(G.nodes[o.to].in, k); drop(list, k);
+    if (!o.rev && G.eGrid) for (const c of new Set(o.g.map(([la, lo]) => gkey(la, lo)))) drop(G.eGrid.get(c) || [], k); };
+  const mk = (src, from, to, gg, len, part, pe2) => {
+    const n = Object.assign({}, src, {from, to, g: gg, len, sec: src.sec * len / (src.len || L || 1), part, pe: pe2}); delete n.dead;
+    n.id = G.edges.length; G.edges.push(n); G.nodes[from].out.push(n.id); G.nodes[to].in.push(n.id); list.push(n.id);
+    if (!n.rev && G.eGrid) for (const k of new Set(gg.flatMap(([la, lo], j) => j ? [gkey(la, lo), gkey((la + gg[j - 1][0]) / 2, (lo + gg[j - 1][1]) / 2)] : [gkey(la, lo)]))) (G.eGrid.get(k) || G.eGrid.set(k, []).get(k)).push(n.id);
+  };
+  const twin = list.map(k => G.edges[k]).find(o => o.rev && o.from === e.to && o.to === e.from && o.part === e.part);
+  kill(e.id); mk(e, e.from, id, g1, l1, e.part, pm); mk(e, id, e.to, g2, L - l1, pm, pe);
+  if (twin) { kill(twin.id); mk(twin, e.to, id, [...g2].reverse(), L - l1, pm, pe); mk(twin, id, e.from, [...g1].reverse(), l1, e.part, pm); }
+  return id;
+}
 /** לחיצה על קו בעורך התוכנית: מה נכנס לתוכנית. at = [lat, lon] של הלחיצה, el = הקו.
  *  - לחיצה על הקו האחרון, בתוך החלק שנבחר: חיתוך בצומת הקרוב ללחיצה (אחרי הצומת: לא נוסעים).
  *  - לחיצה על הקו האחרון מחוץ לחלק שנבחר: "החצי השני" = מאותה התחלה עד סוף הקו לכיוון הלחיצה.
@@ -927,9 +959,8 @@ function planTap(G, els, el, at, o) {
     const inLeg = leg.some(i => i === ch.edges[ti] || G.edges[i].g === G.edges[ch.edges[ti]].g || (G.edges[i].el === G.edges[ch.edges[ti]].el && G.edges[i].part === G.edges[ch.edges[ti]].part));
     const si = idxOf(s0), ei = idxOf(s1), lo = Math.min(si, ei), hi = Math.max(si, ei);
     if (inLeg) {
-      const n = nearNode(); if (!n || n.v === s0) return null;
-      if (n.v === s1) return null;      // כבר נגמר שם
-      return {els: [...els.slice(0, lastI), planRangeStr(G, el, s0, n.v)], t: 'cut', el};
+      const n = pointNode(G, el, at); if (n == null || n === s0 || n === s1) return null;   // חיתוך בנקודה שלחצו (8.12.2026)
+      return {els: [...els.slice(0, lastI), planRangeStr(G, el, s0, n)], t: 'cut', el};
     }
     // לחיצה מחוץ לחלק שנבחר = "החצי השני": מהחיתוך עד סוף הקו בצד שלחצו (ולא כל הקו. תיקון 8.12.2026, נדב: "זה איפס הכל")
     const last = ch.nodes.length - 1, oneway = x.oneway && x.d !== 'road';
@@ -1873,6 +1904,13 @@ const SKI_PREFS = [
   {k: 'warmVoice', label: 'הקראת התרגיל הבא בחימום', type: 'toggle', def: true},
   {k: 'warmBeep', label: 'צפצוף במעבר תרגיל', type: 'toggle', def: true},
   // אופניים: נקודות במפה. ברזיות מוצגות, השאר רק אם מפעילים (בקשת נדב 7.12.2026: מסך נקי)
+  // מה מוצג במפה (בקשת נדב 8.12.2026: "כמעט הכל שיהיה אפשר להוריד"). מה שמוסתר גם לא נלחץ
+  {k: 'layBike', label: '🟩 שבילי אופניים (ירוק)', type: 'toggle', def: true},
+  {k: 'layFree', label: '🟢 ירוק בהיר: עפר, פארק ומדרכה שמותר לרכוב בה', type: 'toggle', def: true},
+  {k: 'layRoad', label: '〰️ רחובות (קו אפור)', type: 'toggle', def: true},
+  {k: 'layArrows', label: '➤ חיצי כיוון (חד-סטרי)', type: 'toggle', def: true},
+  {k: 'layPlaces', label: '📌 המקומות שלי', type: 'toggle', def: true},
+  {k: 'poiFood', label: '🍴 מקומות אוכל', type: 'toggle', def: false},
   {k: 'poiWater', label: '💧 ברזיות', type: 'toggle', def: true},
   {k: 'poiWc', label: '🚻 שירותים ציבוריים', type: 'toggle', def: true},   // בקשת נדב 8.12.2026
   {k: 'poiRental', label: '🚲 תחנות השכרה (תל-אופן ועוד)', type: 'toggle', def: false},
@@ -1909,7 +1947,7 @@ function powerPlan(config, groupSize, stillSec) {
 }
 /** אפשרויות הניתוב מתוך ההגדרות ומצב הרכבלים */
 function routeOpts(config, status) {
-  return {maxDiff: skiPref(config, 'maxDiff'), pass: skiPref(config, 'pass') === 'local' ? 'local' : undefined, status: status || {}};
+  return {maxDiff: skiPref(config, 'maxDiff'), status: status || {}};   // אופניים: בלי סקי פס (באג עד 8.12.2026: חסם כל חיבור אוטומטי, "אין חיבור")
 }
 
 /* --- נקודת מפגש: אחת פעילה לקבוצה. מופיעה אצל כולם, וסגירת החלון לא מבטלת אותה --- */
@@ -2038,9 +2076,19 @@ function geocodeParse(j) {
   return (Array.isArray(j) ? j : []).filter(r => r && isFinite(+r.lat) && isFinite(+r.lon)).map(r => ({
     name: String(r.display_name || '').split(',').slice(0, 3).join(',').trim(), lat: +(+r.lat).toFixed(6), lon: +(+r.lon).toFixed(6)}));
 }
+/** האם ידוע לאן רוכבים במסלול (בקשת נדב 8.12.2026: "רוב השבילים דו-כיווניים, עדיף לא לציין כיוון אם לא יודעים").
+ *  לא ידוע: כל המסלול הוא קו אחד שאפשר לרכוב בו לשני הכיוונים (אין קו הבא שקובע מאיפה לאן) */
+function routeDirKnown(G, eids) {
+  const els = new Set((eids || []).map(i => G.edges[i].el).filter(Boolean));
+  if (els.size !== 1) return true;
+  return !(G.byEl.get([...els][0]) || []).some(i => G.edges[i].rev && !G.edges[i].against);
+}
+/** שכבה במפה לפי סוג הקו (הגדרות "מה מוצג במפה"). מה שאין לו מתג: תמיד מוצג */
+const LAYER_OF = {bike: 'layBike', free: 'layFree', road: 'layRoad'};
+function elLayerOn(config, x) { const k = LAYER_OF[x.d]; return !k || skiPref(config, k) !== false; }
 /** איזה סוגי נקודות להציג לפי ההגדרות */
 function poiKinds(config) {
-  return new Set([['water', 'poiWater'], ['wc', 'poiWc'], ['rental', 'poiRental'], ['repair', 'poiRepair'], ['shop', 'poiShop']].filter(([, k]) => skiPref(config, k)).map(([x]) => x));
+  return new Set([['food', 'poiFood'], ['water', 'poiWater'], ['wc', 'poiWc'], ['rental', 'poiRental'], ['repair', 'poiRepair'], ['shop', 'poiShop']].filter(([, k]) => skiPref(config, k)).map(([x]) => x));
 }
 /** סיכום רכיבה בקטעים (בקשת נדב 7.12.2026). mode: {km: 5} קטע כל 5 ק״מ (האחרון חלקי), או {parts: 4 | 2} רבעים/חצאים של זמן הרכיבה.
  *  לכל קטע: d מטרים, ms זמן כולל, move זמן בתנועה, avg קמ״ש (בתנועה), max קמ״ש (חלון של 8 שניות), up עלייה במטרים */
@@ -2118,6 +2166,6 @@ return {
   WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, NAME_HE, nameHe, SKI_PREFS, skiPref, routeOpts, POWER, netAllowed, powerPlan,
   meetMark, meetActive, meetCancel, tripSummary,
   DOC_CATS, DOC_MAX, DOC_MIME, docExt, docMime, docIsImage, docGuessCat, docTitle, docNew, docFileName, docsView, actDocs, sizeText,
-  PLACE_ICONS, placeNew, planEl, planRange, planRangeStr, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
+  PLACE_ICONS, placeNew, elLayerOn, routeDirKnown, planEl, planRange, planRangeStr, pointNode, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
 };
 });

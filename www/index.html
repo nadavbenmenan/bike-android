@@ -489,7 +489,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 10;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 11;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -1952,8 +1952,8 @@ function drawMap(v, o){
   // מסלולים
   c.globalAlpha = dim;
   // רחובות (בקשת נדב 7.12.2026): קו עדין שאפשר לבחור ולנווט בו. מזום 13, מתחת לשבילים
-  if(v.z >= 13) for(const e of ELS) if(e.x.d === 'road' && vis(e)) line(e.pts, Math.max(1.4, lw * .6), 'rgba(84,110,122,.42)');
-  for(const e of ELS) if(!e.lift && vis(e) && e.x.d !== 'street' && e.x.d !== 'road'){   // קטעי רחוב: רק בניווט
+  if(v.z >= 13 && pref('layRoad')) for(const e of ELS) if(e.x.d === 'road' && vis(e)) line(e.pts, Math.max(1.4, lw * .6), 'rgba(84,110,122,.42)');
+  for(const e of ELS) if(!e.lift && vis(e) && e.x.d !== 'street' && e.x.d !== 'road' && ל.elLayerOn(D.config, e.x)){   // קטעי רחוב: רק בניווט
     const d = e.x.d, conn = d === 'connection' || d === 'freeride';
     if(!conn) line(e.pts, lw + 2, 'rgba(255,255,255,.75)');
     line(e.pts, conn ? lw * .6 : lw, ל.DIFF_COLOR[d] || '#757575', conn ? [4, 5] : null);
@@ -1983,7 +1983,7 @@ function drawMap(v, o){
     }
   }
   // חיצים בכיוון הרכיבה על כל מסלול (מזום 14)
-  if(v.z >= 14) for(const e of ELS) if(!e.lift && vis(e) && e.x.d !== 'connection' && e.x.d !== 'street' && e.x.oneway && (e.x.d !== 'road' || v.z >= 16.5)){   // אופניים: חצים רק בחד-סטרי
+  if(v.z >= 14 && pref('layArrows')) for(const e of ELS) if(!e.lift && vis(e) && ל.elLayerOn(D.config, e.x) && e.x.d !== 'connection' && e.x.d !== 'street' && e.x.oneway && (e.x.d !== 'road' || v.z >= 16.5)){   // אופניים: חצים רק בחד-סטרי
     const P = e.pts.map(q => toScr(v, q)); let acc = 40;
     for(let i = 0; i < P.length - 1; i++){
       const dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1], L = Math.hypot(dx, dy); if(!L) continue;
@@ -2025,6 +2025,7 @@ function drawMap(v, o){
         acc -= L;
       }
     };
+    const dirOk = ל.routeDirKnown(G, o.route);   // קו דו-כיווני לבד: בלי חיצים, בלי התחלה/סיום ובלי מספר (8.12.2026)
     // רמה: {w עובי, a שקיפות, glow הילה, arr חיצים, grey אפור (מה שעשיתי)}
     const draw = (list, extra, L) => {
       c.globalAlpha = L.a;
@@ -2033,7 +2034,7 @@ function drawMap(v, o){
       for(const [p] of all) line(p, L.w + 4, 'rgba(255,255,255,.95)');
       for(const [p, i] of all) line(p, L.w, L.grey ? '#9E9E9E' : ecol(i), dash(i));
       c.setLineDash([]);
-      if(L.arr) for(const [p, i] of all) arrows(p, L.grey ? '#9E9E9E' : ecol(i), L.arr, 70);
+      if(L.arr && dirOk) for(const [p, i] of all) arrows(p, L.grey ? '#9E9E9E' : ecol(i), L.arr, 70);
       c.globalAlpha = 1;
     };
     if(o.tiers){
@@ -2048,7 +2049,7 @@ function drawMap(v, o){
       draw(o.route.filter(isDone), [], {w: Math.max(1.6, lw * .6), a: .45, grey: true});
       draw(o.route.filter((i, k) => !isDone(i, k)), [], {w: lw + 2, a: 1, glow: 9, arr: 9});
       // מספר לכל שלב, בתחילתו
-      if(!o.tiers && v.z >= 12.5){ let n = 0;
+      if(!o.tiers && v.z >= 12.5 && dirOk){ let n = 0;
         for(const st of ל.steps(G, o.route)){ if(st.kind === 'walk') continue; n++;
           const q = toScr(v, edgeProj(st.edges[0])[0]);
           c.beginPath(); c.arc(q[0], q[1], 9, 0, Math.PI * 2); c.fillStyle = PLAN_COL; c.fill(); c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke();
@@ -2057,7 +2058,8 @@ function drawMap(v, o){
     }
     // עורך: מה שחדש ומה שהשתנה עכשיו, בצבע משלו מעל התוכנית
     if(o.over) for(const ov of o.over) for(const i of ov.edges){ const p = edgeProj(i); c.globalAlpha = 1; line(p, 10, '#fff'); line(p, 6, ov.col); }
-    if(o.route.length){ const l0 = edgeProj(o.route[o.route.length - 1]); if(!o.tiers) dot(c, toScr(v, edgeProj(o.route[0])[0]), 7, '#2E9E5B'); pin(c, toScr(v, l0[l0.length - 1]), PLAN_COL, '🏁'); }
+    if(o.route.length && !dirOk){ const l0 = edgeProj(o.route[o.route.length - 1]); for(const q of [edgeProj(o.route[0])[0], l0[l0.length - 1]]) dot(c, toScr(v, q), 6, PLAN_COL); }
+    else if(o.route.length){ const l0 = edgeProj(o.route[o.route.length - 1]); if(!o.tiers) dot(c, toScr(v, edgeProj(o.route[0])[0]), 7, '#2E9E5B'); pin(c, toScr(v, l0[l0.length - 1]), PLAN_COL, '🏁'); }
   }
   // נבחר
   let slopeLbl = null;   // תוויות השיפוע מצוירות אחרי מספרי המסלולים, כדי שלא יוסתרו
@@ -2097,16 +2099,16 @@ function drawMap(v, o){
   }
   if(slopeLbl) slopeLbl();
   // נקודות מ-OSM (אופניים): ברזיות ושירותים ציבוריים (8.12.2026) מזום 15, השאר (אם הופעלו בהגדרות) מזום 13.5
-  { const ks = ל.poiKinds(D.config), ic = {water: '💧', wc: '🚻', rental: '🚲', repair: '🔧', shop: '🛠'};
+  { const ks = ל.poiKinds(D.config), ic = POI_IC;
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    for(const p of MAP.pois) if(ks.has(p.k) && v.z >= (p.k === 'water' || p.k === 'wc' ? 15 : 13.5)){
+    for(const p of MAP.pois) if(ks.has(p.k) && v.z >= poiZ(p.k)){
       const q = toScr(v, PJ(p.lat, p.lon)); if(q[0] < -20 || q[1] < -20 || q[0] > v.W + 20 || q[1] > v.H + 20) continue;
       c.beginPath(); c.arc(q[0], q[1], 10, 0, 7); c.fillStyle = 'rgba(255,255,255,.92)'; c.fill(); c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,.18)'; c.stroke();
       c.font = '12px system-ui'; c.fillStyle = '#000'; c.fillText(ic[p.k], q[0], q[1] + 1);
     } }
   // המקומות שלי: איור בעיגול לבן ושם מתחת (כל זום)
   { c.textAlign = 'center'; c.textBaseline = 'middle';
-    for(const p of PLACES) if(!p.deleted){
+    if(pref('layPlaces')) for(const p of PLACES) if(!p.deleted){
       const q = toScr(v, PJ(p.lat, p.lon)); if(q[0] < -60 || q[1] < -60 || q[0] > v.W + 60 || q[1] > v.H + 60) continue;
       c.beginPath(); c.arc(q[0], q[1], 16, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#1565C0'; c.stroke();
       c.font = '18px system-ui'; c.fillStyle = '#000'; c.fillText(p.icon, q[0], q[1] + 1);
@@ -2174,16 +2176,22 @@ function label(c, x, y, t, col){
   const w = c.measureText(t).width + 10; c.fillStyle = 'rgba(255,255,255,.94)'; rr(c, x - w / 2, y - 9, w, 18, 6); c.fill(); c.fillStyle = col; c.fillText(t, x, y + .5);
 }
 /** מה ליד הלחיצה: חבר, מפגש, מסלול/רכבל (במרחק מסך) */
+const POI_IC = {food: '🍴', water: '💧', wc: '🚻', rental: '🚲', repair: '🔧', shop: '🛠'}, POI_HE = {food: 'מקום אוכל', water: 'ברזייה', wc: 'שירותים ציבוריים', rental: 'השכרת אופניים', repair: 'עמדת תיקון', shop: 'חנות אופניים'};
+const poiZ = k => k === 'food' ? 16 : k === 'water' || k === 'wc' ? 15 : 13.5;
 function hitTest(v, x, y, o){
   for(const f of o.friends || []){ const q = toScr(v, PJ(f.lat, f.lon)); if(Math.hypot(q[0] - x, q[1] - y) < 22) return {kind: 'friend', f}; }
   if(o.meet){ const q = toScr(v, PJ(o.meet.lat, o.meet.lon)); if(Math.hypot(q[0] - x, q[1] - y + 28) < 20) return {kind: 'meet'}; }
   if(MAP.hotel){ const q = toScr(v, PJ(MAP.hotel.lat, MAP.hotel.lon)); if(Math.hypot(q[0] - x, q[1] - y) < 22) return {kind: 'hotel'}; }
-  for(const p of PLACES) if(!p.deleted){ const q = toScr(v, PJ(p.lat, p.lon)); if(Math.hypot(q[0] - x, q[1] - y) < 22) return {kind: 'place', id: p.id}; }
+  if(pref('layPlaces')) for(const p of PLACES) if(!p.deleted){ const q = toScr(v, PJ(p.lat, p.lon)); if(Math.hypot(q[0] - x, q[1] - y) < 22) return {kind: 'place', id: p.id}; }
   if(o.me){ const q = toScr(v, PJ(o.me.lat, o.me.lon)); if(Math.hypot(q[0] - x, q[1] - y) < 16) return {kind: 'me'}; }
+  // נקודה (אוכל, ברזייה...): שם וניווט. רק במפה הראשית
+  if(v === MV){ const ks = ל.poiKinds(D.config); let b = null;
+    MAP.pois.forEach((p, i) => { if(!ks.has(p.k) || v.z < poiZ(p.k)) return; const q = toScr(v, PJ(p.lat, p.lon)), d = Math.hypot(q[0] - x, q[1] - y); if(d < 13 && (!b || d < b.d)) b = {i, d}; });
+    if(b) return {kind: 'poi', i: b.i}; }
   let best = null;
   const w = toWorld(v, x, y), pad = 22 / sc(v);
   for(const e of ELS){
-    if(e.x.d === 'street' || (e.x.d === 'road' && v.z < 13)) continue;
+    if(e.x.d === 'street' || (e.x.d === 'road' && (v.z < 13 || !pref('layRoad'))) || !ל.elLayerOn(D.config, e.x)) continue;   // מה שמוסתר לא נלחץ
     const pen = e.x.d === 'road' ? 6 : 0;   // שביל קודם לרחוב שלידו
     if(w[0] < e.bb[0] - pad || w[0] > e.bb[2] + pad || w[1] < e.bb[1] - pad || w[1] > e.bb[3] + pad) continue;
     for(let i = 0; i < e.pts.length - 1; i++){
@@ -2281,6 +2289,7 @@ gestures(MV, {draw: () => drawMap(MV, mapOpts()),
     else if(h.kind === 'meet') popOpen('meet');
     else if(h.kind === 'hotel') popOpen('hotel');
     else if(h.kind === 'place'){ mapSel = null; mapPoint = null; popOpen('place', h.id); }
+    else if(h.kind === 'poi'){ mapSel = null; mapPoint = null; popOpen('poi', h.i); }
     else if(h.kind === 'me') popOpen('me');
     mapDraw();
   },
@@ -2368,6 +2377,12 @@ function popHtml(){
       ${x.t ? `<div class="row">היום: <b>${st === 'open' ? '🟢 פתוח' : st === 'closed' ? '🔴 סגור' : '⚪ לא ידוע'}</b> <span class="opts"><button type="button" data-lift="open">פתוח</button><button type="button" data-lift="closed">סגור</button></span></div>` : ''}
       <div class="btns"><button class="btn primary" type="button" data-pop="navel">🧭 ניווט לכאן</button><button class="btn" type="button" data-pop="toplan">+ לתוכנית</button></div>`;
   }
+  if(popKind === 'poi'){
+    const p = MAP.pois[popData]; if(!p) return '';
+    const w = ל.whereAmI(G, p.lat, p.lon, 150);
+    return `<h3>${POI_IC[p.k]} ${esc(p.n || POI_HE[p.k])}</h3><div class="row">${[p.n ? esc(POI_HE[p.k]) : '', w ? 'ליד ' + esc(w.name) : ''].filter(Boolean).join(' · ')}</div>
+      <div class="btns"><button class="btn primary" type="button" data-pop="navpoi">🧭 ניווט לכאן</button></div>`;
+  }
   if(popKind === 'place'){
     const p = PLACES.find(x => x.id === popData && !x.deleted); if(!p) return '';
     return `<h3>${p.icon} ${esc(p.name)}</h3><div class="row"><span class="ltr">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</span></div>
@@ -2438,6 +2453,7 @@ $('map-pop').onclick = async e => {
   if(k === 'toplan') return addToPlanMenu(popData);
   if(k === 'navpt') return navToPoint(mapPoint, 'הנקודה');
   if(k === 'saveplace') return placeEdit(null, mapPoint);
+  if(k === 'navpoi'){ const p = MAP.pois[popData]; if(p) navToPoint({lat: p.lat, lon: p.lon}, p.n || POI_HE[p.k]); return; }
   if(k === 'navplace'){ const p = PLACES.find(x => x.id === popData); if(p) navToPoint({lat: p.lat, lon: p.lon}, p.name); return; }
   if(k === 'editplace') return placeEdit(popData);
   if(k === 'meetpt') return meetPickStart(mapPoint);
@@ -3526,7 +3542,8 @@ function renderPrefs(){
   const PL = PLACES.filter(p => !p.deleted);
   $('pf-places').innerHTML = `<h2>📍 המקומות שלי</h2>${PL.length ? PL.map(p => `<div class="pl-row"><span class="i">${p.icon}</span><span class="t">${esc(p.name)}</span><button class="btn" type="button" data-plgo="${p.id}" aria-label="במפה">🗺️</button><button class="btn" type="button" data-pled="${p.id}" aria-label="עריכה">✏️</button></div>`).join('') : '<div class="note">עוד אין מקומות. הבית מופיע במפה ובו מתחילה המפה.</div>'}
     <div class="btns"><button class="btn primary" type="button" id="pl-search">🔎 הוספה לפי כתובת</button></div><div class="note">או לחיצה ארוכה על המפה ← 📌 שמירת מקום. נשמר רק בטלפון.</div>`;
-  $('pf-pois').innerHTML = '<h2 style="margin:4px 0 8px">נקודות במפה</h2>' + ['poiWater', 'poiWc', 'poiRental', 'poiRepair', 'poiShop'].map(prefRow).join('');
+  $('pf-pois').innerHTML = '<h2 style="margin:4px 0 8px">🗺️ מה מוצג במפה</h2><div class="note" style="margin:0 0 4px">מה שמוסתר גם לא נלחץ במפה</div>' + ['layBike', 'layFree', 'layRoad', 'layArrows', 'layPlaces'].map(prefRow).join('')
+    + '<h2 style="margin:14px 0 8px">נקודות במפה</h2>' + ['poiFood', 'poiWater', 'poiWc', 'poiRental', 'poiRepair', 'poiShop'].map(prefRow).join('');
   $('pf-mapstyle').innerHTML = prefRow('mapStyle');
   // סוללה ורשת
   const n = groupSize(), pp = ל.powerPlan(D.config, Math.max(2, n), 0), P = ל.POWER[pref('power')] || ל.POWER.normal;
