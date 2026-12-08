@@ -666,9 +666,12 @@ function pathInfo(G, eids, o) {
 }
 /** הוראות: רצף של מסלולים/רכבלים (קשתות של אותו אלמנט מאוחדות) */
 function steps(G, eids) {
-  const out = [];
+  const out = [], seen = new Set();
   for (const i of eids) {
-    const e = G.edges[i], last = out[out.length - 1];
+    const e0 = G.edges[i], last = out[out.length - 1];
+    // הלוך וחזור (בקשת נדב 8.12.2026): חוזרים באותו רחוב נגד הכיוון = בסדר, בלי "נגד הכיוון"
+    const e = e0.against && e0.el && (seen.has(e0.el) || elTwins(G, e0.el).some(t => seen.has(t))) ? Object.assign({}, e0, {against: false}) : e0;
+    if (e0.el && !e0.against) seen.add(e0.el);   // רק מה שנרכב בכיוון המותר (ההלוך)
     if (last && last.el === e.el && last.kind === e.kind && !!last.against === !!e.against) { last.len += e.len; last.sec += e.sec; last.edges.push(i); continue; }
     const x = e.el ? G.el(e.el) : null;
     out.push({el: e.el, kind: e.kind, name: (e.against ? '⬅️ נגד הכיוון: ' : '') + elName(x, e.kind), len: e.len, sec: e.sec, edges: [i], down: e.kind === 'lift' && !e.up, against: !!e.against});
@@ -822,12 +825,17 @@ function planCompile(G, els, o) {
       // התחלה: קו דו-כיווני מתחיל מהקצה שממנו רוכבים יותר בקו עד שמתפצלים לבא (או מתחילתו, כשאין בא)
       const ch = elChain(G, el);
       cur = ch.nodes[0];
-      if (els[k + 1] && (!x.oneway || x.d === 'road') && ch.nodes.length > 2) {
+      const nx1 = els[k + 1] && planEl(els[k + 1]), back1 = nx1 && !x.t && x.oneway && (nx1 === el || elTwins(G, el).includes(nx1));   // הלוך וחזור: ההלוך בכיוון המותר
+      if (els[k + 1] && !back1 && (!x.oneway || x.d === 'road') && ch.nodes.length > 2) {
         const nx = new Set(entryNodes(G, els[k + 1])), alongTo = st => { const idx = st === ch.nodes[0] ? ch.nodes : [...ch.nodes].reverse(); const i = idx.findIndex((v, j) => j > 0 && nx.has(v)); return i < 0 ? -1 : i; };
         const a = alongTo(ch.nodes[0]), b = alongTo(ch.nodes[ch.nodes.length - 1]);
         if (b > a) cur = ch.nodes[ch.nodes.length - 1];
       }
     }
+    else if (!entries.includes(cur) && k && elTwins(G, planEl(els[k - 1])).includes(el) && (() => {
+      // פרסה בין שני הנתיבים של אותו כביש (הלוך וחזור, 8.12.2026): חוצים לנתיב השני במקום, עד 60 מ׳, בלי לחפש דרך מסביב
+      const p = [G.nodes[cur].lat, G.nodes[cur].lon], v = entries.map(n => ({n, d: dist(p, [G.nodes[n].lat, G.nodes[n].lon])})).sort((a, b) => a.d - b.d)[0];
+      if (!v || v.d > 60) return false; cur = v.n; return true; })()) {}
     else if (!entries.includes(cur)) {
       const R = linkReach(G, entries, o); let w = R.has(cur) ? linkPathFrom(R, cur, G) : null;
       if (w && w.length) { link = w; cur = G.edges[w[w.length - 1]].to; }
@@ -854,7 +862,10 @@ function planCompile(G, els, o) {
     let goal = rg ? (D.has(rB) && rB !== cur ? rB : null) : null;
     if (rg && goal == null) { problems.push({i: k, text: 'לא נוסעים ב"' + elName(x) + '" בכיוון הזה'}); legs.push({el, edges: [], link: link || null}); continue; }
     const nxR = els[k + 1] ? planRange(els[k + 1]) : null;
-    const nxEntries = rg ? null : els[k + 1] ? (nxR ? [pointNode(G, nxR.el, nxR.a)] : entryNodes(G, els[k + 1])) : null;
+    // הלוך וחזור (8.12.2026): הבא הוא אותו כביש (אותו קו או הנתיב השני) = רוכבים עד הסוף ושם מסתובבים, ולא יוצאים בצומת הראשון
+    const nxEl = els[k + 1] ? planEl(els[k + 1]) : null, nxTw = !!nxEl && !x.t && elTwins(G, el).includes(nxEl);
+    const sameRoad = !!nxEl && !x.t && ((!nxR && nxEl === el) || nxTw);
+    const nxEntries = rg || sameRoad ? null : els[k + 1] ? (nxR ? [pointNode(G, nxR.el, nxR.a)] : entryNodes(G, els[k + 1])) : null;
     const reach = [...D.keys()].sort((a, b) => D.get(a) - D.get(b));
     const canExit = v => v !== cur;     // נוסעים לפחות קטע אחד באלמנט (מרכבל יורדים רק בתחנה השנייה)
     // יציאה: הצומת שממנו הכי מהר נכנסים לבא, ישירות או בקישור (הליכה / מסלול חיבור בלי מספר)
@@ -870,6 +881,9 @@ function planCompile(G, els, o) {
       goal = cands.filter(rides).sort((a, b) => tier(a) - tier(b) || D.get(a) - D.get(b))[0]
         ?? cands.sort((a, b) => (D.get(a) + R.get(a).len / 4) - (D.get(b) + R.get(b).len / 4))[0] ?? null;
     }
+    // חוזרים בנתיב השני מנקודה מסוימת: מסתובבים מול הנקודה הזו
+    if (sameRoad && nxTw && nxR && !rg) { const p = nxR.a, dn = v => dist([G.nodes[v].lat, G.nodes[v].lon], p);
+      goal = reach.filter(v => v !== cur).sort((a, b) => dn(a) - dn(b))[0] ?? null; }
     if (goal == null) {
       const ends = new Set(es.filter(e => !e.rev).map(e => e.to)), starts = new Set(es.filter(e => !e.rev).map(e => e.from));
       goal = reach.filter(v => v !== cur).sort((a, b) => (ends.has(b) && !starts.has(b)) - (ends.has(a) && !starts.has(a)) || D.get(b) - D.get(a))[0] ?? cur;
@@ -947,12 +961,70 @@ function planDragEnd(G, it, a, b, which, p) {
   const f = v => v[0].toFixed(6) + ',' + v[1].toFixed(6);
   return `${el}~${f(A)}~${f(B)}`;
 }
+/** הנתיב השני של אותו כביש (בקשת נדב 8.12.2026: "לסמן את הכביש פעם אחת ולא יהיה נפרד לכל כיוון").
+ *  קווים חד-סטריים מאותו סוג ובאותו שם, צמודים (עד 45 מ׳) ובכיוון ההפוך, לפחות 2 נקודות או שליש מהקו. מחזיר מזהים, הכי חופף קודם */
+function elTwins(G, el) {
+  const x = G.el(el); if (!x || !x.oneway || x.t || !x.n || !x.g || x.g.length < 2) return [];
+  const C = G._tw || (G._tw = new Map()); if (C.has(x.id)) return C.get(x.id);
+  if (!G._twN) { G._twN = new Map(); for (const y of G.map?.pistes || []) if (y.oneway && y.n && y.g && y.g.length > 1) (G._twN.get(y.n) || G._twN.set(y.n, []).get(y.n)).push(y); }
+  const S = [];   // נקודות לאורך הקו, כל 20 מ׳ בערך, עם הכיוון שם
+  for (let i = 0; i < x.g.length - 1; i++) {
+    const a = x.g[i], b = x.g[i + 1], n = Math.max(1, Math.round(dist(a, b) / 20)), h = bearing(a, b);
+    for (let k = 0; k < n; k++) S.push({p: [a[0] + (b[0] - a[0]) * (k + .5) / n, a[1] + (b[1] - a[1]) * (k + .5) / n], h});
+  }
+  const lat = S.map(q => q.p[0]), lon = S.map(q => q.p[1]), m = .0006;
+  const bb = [Math.min(...lat) - m, Math.max(...lat) + m, Math.min(...lon) - m, Math.max(...lon) + m];
+  const out = [];
+  for (const y of G._twN.get(x.n) || []) {
+    if (y.id === x.id || y.d !== x.d || !G.byEl.has(y.id)) continue;
+    if (!y.g.some(q => q[0] >= bb[0] && q[0] <= bb[1] && q[1] >= bb[2] && q[1] <= bb[3])) continue;
+    let n = 0;
+    for (const q of S) {
+      const r = nearOnLine(y.g, q.p[0], q.p[1]); if (r.d > 45) continue;
+      const hy = bearing(y.g[r.i], y.g[r.i + 1]), dd = Math.abs(((hy - q.h) % 360 + 540) % 360 - 180);
+      if (dd >= 145) n++;   // הפוך (180° ± 35°)
+    }
+    if (n >= 2 && n >= S.length / 3) out.push({id: y.id, n});
+  }
+  const r = out.sort((a, b) => b.n - a.n).map(o => o.id);
+  C.set(x.id, r); return r;
+}
+/** אחרי לחיצה בעורך: פריט שנוסעים בו נגד הכיוון (או שאי אפשר בכיוון הזה), ויש לכביש נתיב שני, עובר לנתיב השני
+ *  באותו קטע (הנקודות מוטלות עליו). לפי כיוון הבנייה של התוכנית. idxs = הפריטים לבדוק. מחזיר els חדש */
+function planTwinFix(G, els, o, idxs) {
+  els = [...els];
+  for (const i of idxs) {
+    if (i < 0 || i >= els.length) continue;
+    const tw = elTwins(G, planEl(els[i])); if (!tw.length) continue;
+    const c = planCompile(G, els, o), leg = c.legs[i];
+    const score = cc => { const l = cc.legs[i]; if (!l || !l.edges.length || cc.problems.some(p => p.i === i)) return 1e9;
+      return l.edges.reduce((t, k) => t + (G.edges[k].against ? G.edges[k].len : 0), 0) + cc.problems.length * 1e6; };
+    const s0 = score(c); if (!s0) continue;
+    const rg = planRange(els[i]);
+    const pts = leg && leg.edges.length ? [G.nodes[G.edges[leg.edges[0]].from], G.nodes[G.edges[leg.edges[leg.edges.length - 1]].to]].map(v => [v.lat, v.lon]) : rg ? [rg.a, rg.b] : null;
+    let best = null;
+    for (const t of tw) {
+      const y = G.el(t); let it = t;
+      if (pts) {
+        const pr = pts.map(p => { const r = nearOnLine(y.g, p[0], p[1]); if (r.d > 60) return null; const g = y.g, j = Math.min(r.i, g.length - 2);
+          return [g[j][0] + (g[j + 1][0] - g[j][0]) * r.f, g[j][1] + (g[j + 1][1] - g[j][1]) * r.f]; });
+        if (pr.some(q => !q) || dist(pr[0], pr[1]) < 8) continue;
+        const f = v => v[0].toFixed(6) + ',' + v[1].toFixed(6);
+        it = `${t}~${f(pr[0])}~${f(pr[1])}`;
+      }
+      const e2 = [...els]; e2[i] = it; const s = score(planCompile(G, e2, o));
+      if (s < s0 && (!best || s < best.s)) best = {s, it};
+    }
+    if (best) els[i] = best.it;
+  }
+  return els;
+}
 /** לחיצה על קו בעורך התוכנית: מה נכנס לתוכנית. at = [lat, lon] של הלחיצה, el = הקו.
  *  - לחיצה על הקו האחרון, בתוך החלק שנבחר: חיתוך בצומת הקרוב ללחיצה (אחרי הצומת: לא נוסעים).
  *  - לחיצה על הקו האחרון מחוץ לחלק שנבחר: "החצי השני" = מאותה התחלה עד סוף הקו לכיוון הלחיצה.
  *  - קו חדש שנכנסים אליו באמצע: מתפצל לשניים בנקודת הכניסה, ונבחר הצד שלחצו עליו.
  *  מחזיר {els, t: add|cut|side, el} או null */
-function planTap(G, els, el, at, o, force) {   // force: אחרי ➕ תמיד מוסיפים פריט חדש, גם על אותו קו (בקשת נדב 8.12.2026: "זה דורס את מה שאני נמצא עליו")
+function planTap0(G, els, el, at, o, force) {   // force: אחרי ➕ תמיד מוסיפים פריט חדש, גם על אותו קו (בקשת נדב 8.12.2026: "זה דורס את מה שאני נמצא עליו")
   const ch = elChain(G, el); if (!ch) return null;
   const x = G.el(el), idxOf = v => ch.nodes.indexOf(v);
   // המקום של הלחיצה לאורך הקו: הקשת הקרובה (אינדקס בשרשרת)
@@ -990,6 +1062,14 @@ function planTap(G, els, el, at, o, force) {   // force: אחרי ➕ תמיד �
     if (r) return {els: [...els, r], t: 'add', el};
   }
   return {els: [...els, el], t: 'add', el};
+}
+function planTap(G, els, el, at, o, force) {
+  // הנתיב השני של הקו האחרון = אותו כביש (חיתוך / החצי השני כרגיל)
+  const lastEl = els.length ? planEl(els[els.length - 1]) : null;
+  if (!force && lastEl && lastEl !== el && elTwins(G, lastEl).includes(el)) { const r = planTap0(G, els, lastEl, at, o, force); if (r) return r; }
+  const r = planTap0(G, els, el, at, o, force);
+  if (r && r.t === 'add') r.els = planTwinFix(G, r.els, o, [r.els.length - 2, r.els.length - 1]);
+  return r;
 }
 /** ניווט על כל הנקודות שנאספו (גם כשהמסך היה כבוי): מריץ את navUpdate נקודה אחרי נקודה.
  *  מחזיר {st, view, events} כמו navUpdate, ו-pct = כמה מהתוכנית נרכב (0..1) */
@@ -2333,6 +2413,6 @@ return {
   WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, NAME_HE, nameHe, SKI_PREFS, skiPref, routeOpts, POWER, netAllowed, powerPlan,
   meetMark, meetActive, meetCancel, tripSummary,
   DOC_CATS, DOC_MAX, DOC_MIME, docExt, docMime, docIsImage, docGuessCat, docTitle, docNew, docFileName, docsView, actDocs, sizeText,
-  PLACE_ICONS, placeNew, elLayerOn, routeDirKnown, planEl, planRange, planRangeStr, pointNode, planDragEnd, clockToMs, trimPoints, rideEdit, isStill, AUTO_PAUSE, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, cropFree, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, bearing, turnDelta, edgeLine, pointAlong, turnDir, navManeuvers, navNext, routeHeading, headingOf, SLOPE_STEPS, SLOPE_COLORS, SLOPE_NAMES, slopeBand, elevOn, routeSlopes, slopeSum, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
+  PLACE_ICONS, placeNew, elLayerOn, routeDirKnown, planEl, planRange, planRangeStr, pointNode, elTwins, planTwinFix, planDragEnd, clockToMs, trimPoints, rideEdit, isStill, AUTO_PAUSE, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, cropFree, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, bearing, turnDelta, edgeLine, pointAlong, turnDir, navManeuvers, navNext, routeHeading, headingOf, SLOPE_STEPS, SLOPE_COLORS, SLOPE_NAMES, slopeBand, elevOn, routeSlopes, slopeSum, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
 };
 });
