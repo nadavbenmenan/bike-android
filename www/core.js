@@ -342,7 +342,7 @@ function warmFor(list, act) {
 /** שורת סיכום היום ללו"ז, מנתוני הרכיבה */
 function daySummaryLine(stats) {
   if (!stats || !stats.total) return '';
-  return '🚴 ' + stats.runs + ' ירידות · ' + kmText(stats.dist.ski) + ' · ↓' + Math.round(stats.vert.down) + ' מ׳ · שיא ' + Math.round(stats.speed.max.kmh) + ' קמ״ש';
+  return '🚴 ' + stats.runs + ' קטעי רכיבה · ' + kmText(stats.dist.ski) + ' · ↑' + Math.round(stats.vert.up) + ' מ׳ · שיא ' + Math.round(stats.speed.max.kmh) + ' קמ״ש';
 }
 
 /* ---------- חימום ----------
@@ -358,7 +358,7 @@ const WARM_PLANS = [
     ['מכרעים לסירוגין', 45, 'צעד גדול קדימה וירידה עד שהברך האחורית קרובה לרצפה. מחליפים רגל.', 'lunge'],
     ['העברת משקל מצד לצד', 40, 'רגליים פשוקות, מעבירים את המשקל מרגל לרגל בכריעה קלה, כמו בפנייה.', 'shift'],
     ['הרמות ברכיים', 40, 'הרמת ברך לגובה המותן לסירוגין, בקצב מהיר.', 'knees'],
-    ['ניעות בתנוחת סקי', 40, 'תנוחת רכיבה: ברכיים כפופות, ידיים קדימה. קפיצות קטנות והטיות ברכיים לצדדים.', 'skipose']]},
+    ['ניעות בתנוחת רכיבה', 40, 'תנוחת רכיבה: ברכיים כפופות, ידיים קדימה. קפיצות קטנות והטיות ברכיים לצדדים.', 'skipose']]},
   {id: 'full', name: 'חימום מלא לפני רכיבה', ex: [
     ['הליכה במקום', 90, 'הליכה במקום עם הרמת ברכיים ותנועת ידיים.', 'march'],
     ['סיבובי כתפיים וידיים', 45, 'סיבובים גדולים של הידיים קדימה ואחורה.', 'arms'],
@@ -372,13 +372,13 @@ const WARM_PLANS = [
     ['מכרעים לסירוגין', 60, 'צעד גדול קדימה וירידה, מחליפים רגל.', 'lunge'],
     ['העברת משקל מצד לצד', 45, 'כריעה קלה ומעבר משקל מרגל לרגל.', 'shift'],
     ['הרמות ברכיים', 45, 'הרמת ברך לגובה המותן לסירוגין, מהר.', 'knees'],
-    ['ניעות בתנוחת סקי', 45, 'תנוחת רכיבה, קפיצות קטנות והטיות ברכיים לצדדים.', 'skipose']]},
+    ['ניעות בתנוחת רכיבה', 45, 'תנוחת רכיבה, קפיצות קטנות והטיות ברכיים לצדדים.', 'skipose']]},
   {id: 'lunch', name: 'חימום לאחר הפסקת צהריים', ex: [
     ['הליכה במקום', 45, 'מחממים את הגוף אחרי הישיבה.', 'march'],
     ['סיבובי כתפיים וידיים', 30, 'סיבובים גדולים של הידיים.', 'arms'],
     ['סקוואטים קלים', 40, 'חצי כריעה ועלייה.', 'squat'],
     ['העברת משקל מצד לצד', 30, 'כריעה קלה ומעבר משקל.', 'shift'],
-    ['ניעות בתנוחת סקי', 30, 'תנוחת רכיבה, קפיצות קטנות.', 'skipose']]},
+    ['ניעות בתנוחת רכיבה', 30, 'תנוחת רכיבה, קפיצות קטנות.', 'skipose']]},
   {id: 'stretch', name: 'שחרור ומתיחות לאחר יום רכיבה', ex: [
     ['מתיחת ארבע ראשי', 40, 'עומדים, מחזיקים כף רגל מאחור ומקרבים לישבן. 20 שניות לכל רגל.', 'quad'],
     ['מתיחת שריר אחורי בירך', 40, 'רגל ישרה קדימה על העקב, מתכופפים מהמותן עם גב ישר. 20 שניות לכל רגל.', 'ham'],
@@ -1520,7 +1520,7 @@ function runInfo(P, s, G) {
   }
   const x = s.el && G ? G.el(s.el) : null;
   const sec = (pts[pts.length - 1].t - pts[0].t) / SEC;
-  return {el: s.el || null, els: s.els || (s.el ? [s.el] : []), name: x ? elName(x) : 'ירידה', d: x?.d || null, t0: pts[0].t, t1: pts[pts.length - 1].t, sec,
+  return {el: s.el || null, els: s.els || (s.el ? [s.el] : []), name: x ? elName(x) : 'קטע רכיבה', d: x?.d || null, t0: pts[0].t, t1: pts[pts.length - 1].t, sec,
     dist: d, avg: sec ? kmh(d / sec) : 0, max: vmax, drop: (pts[0].h ?? 0) - (pts[pts.length - 1].h ?? 0), series};
 }
 /** הנקודה בירידה/ביום שהכי קרובה לרגע t (לחיצה על גרף ← מיקום במפה) */
@@ -1625,7 +1625,7 @@ function coverage(map, segsByDay) {
 function gpx(points, name) {
   const esc = s => String(s).replace(/[<>&"]/g, c => ({'<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;'}[c]));
   const pts = (points || []).map(p => `<trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}">${p.alt != null ? `<ele>${(+p.alt).toFixed(1)}</ele>` : ''}<time>${new Date(p.t).toISOString()}</time></trkpt>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="טיול סקי" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${esc(name || 'יום רכיבה')}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="אימון אופניים" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${esc(name || 'יום רכיבה')}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
 }
 /** שמירה קומפקטית של נקודות (הפרשים במספרים שלמים): ~6 פעמים קטן מ-JSON רגיל */
 function packTrack(points) {
@@ -1795,13 +1795,14 @@ function mapTabs(plans) { return [{id: 'map', name: 'מפה'}, ...plansSorted(pl
 /** סיכום לכרטיס התוכנית: אזור, מרחק, ירידה מצטברת, זמן, רכבלים, האם מעגלית */
 function planSummary(G, plan, o) {
   const c = planCompile(G, plan.els || [], o);
-  let down = 0;
+  let down = 0, up = 0;
   const areas = new Map();
   for (const i of c.edges) {
     const e = G.edges[i], x = e.el && G.el(e.el);
     if (!x) continue;
     areas.set(x.a, (areas.get(x.a) || 0) + e.len);
-    if (e.kind === 'piste' && !e.rev && x.e && x.len) down += Math.max(0, (x.e[0] - x.e[1]) * e.len / x.len);
+    // אופניים: בשני הכיוונים. עלייה וירידה לפי כיוון הרכיבה בקטע
+    if (e.kind === 'piste' && x.e && x.len) { const dz = (x.e[1] - x.e[0]) * e.len / x.len * (e.rev ? -1 : 1); if (dz > 0) up += dz; else down -= dz; }
   }
   const top = [...areas].filter(([a]) => G.map.areas[a]).sort((a, b) => b[1] - a[1]).map(([a]) => G.map.areas[a].name);
   const n = c.edges.length, first = n ? G.edges[c.edges[0]].from : null, last = n ? G.edges[c.edges[n - 1]].to : null;
@@ -1809,7 +1810,7 @@ function planSummary(G, plan, o) {
   const lastLeg = c.legs.length ? c.legs[c.legs.length - 1].edges : [];
   const near = v => v === first || hav(G.nodes[first].lat, G.nodes[first].lon, G.nodes[v].lat, G.nodes[v].lon) < 150 || !!walkTo(G, v, [first]);
   const loop = n > 1 && [last, ...lastLeg.map(i => G.edges[i].from)].some(near);
-  return {valid: c.valid, problems: c.problems, dist: c.dist, ski: c.skiDist, down: Math.round(down), sec: c.sec, lifts: c.lifts.length,
+  return {valid: c.valid, problems: c.problems, dist: c.dist, ski: c.skiDist, down: Math.round(down), up: Math.round(up), sec: c.sec, lifts: c.lifts.length,
     pistes: new Set(c.legs.filter(l => !G.el(l.el)?.t).map(l => l.el)).size, areas: top, area: top[0] || '', loop,
     superski: (plan.els || []).some(el => G.el(el) && needsSuperski(G.map, G.el(el)))};
 }
@@ -1936,9 +1937,9 @@ function skiPref(config, k) { if (k === 'mapStyle') return mapStyle(config); con
 /** רמות עדכון (סוללה). GPS: כל כמה זמן דוגמים ומאיזה מרחק. share: מינימום שניות בין שליחות לחברים (בתנועה/בעמידה).
     בעמידה ממושכת (מעל 3 דקות, למשל בצהריים) ה-GPS מאט לבד. בחיסכון: מהירות שיא פחות מדויקת, וזיהוי רכבלים איטי יותר */
 const POWER = {
-  precise: {gpsMs: 1000, gpsMinM: 0, stillGpsMs: 5000, share: [10, 60], mapMs: 1000, label: 'מדויק', note: 'GPS כל שנייה, מיקום לחברים כל 10 שניות. הכי מדויק, הכי הרבה סוללה'},
-  normal: {gpsMs: 2000, gpsMinM: 0, stillGpsMs: 10000, share: [20, 120], mapMs: 2000, label: 'רגיל', note: 'GPS כל 2 שניות, מיקום לחברים כל 20 שניות'},
-  saver: {gpsMs: 5000, gpsMinM: 10, stillGpsMs: 30000, share: [60, 300], mapMs: 5000, label: 'חיסכון בסוללה', note: 'GPS כל 5 שניות, מיקום לחברים כל דקה. מהירות השיא וזיהוי הרכבלים פחות מדויקים'},
+  precise: {gpsMs: 1000, gpsMinM: 0, stillGpsMs: 5000, share: [10, 60], mapMs: 1000, label: 'מדויק', note: 'GPS כל שנייה. הכי מדויק, הכי הרבה סוללה'},
+  normal: {gpsMs: 2000, gpsMinM: 0, stillGpsMs: 10000, share: [20, 120], mapMs: 2000, label: 'רגיל', note: 'GPS כל 2 שניות'},
+  saver: {gpsMs: 5000, gpsMinM: 10, stillGpsMs: 30000, share: [60, 300], mapMs: 5000, label: 'חיסכון בסוללה', note: 'GPS כל 5 שניות. המרחק ומהירות השיא פחות מדויקים'},
 };
 /** מה מותר ברשת לפי ההגדרות: share, group, weather, topo */
 function netAllowed(config, what) {
@@ -1987,7 +1988,7 @@ function tripSummary(dayStatsMap, completions) {
 /* ---------- קבצים אישיים (כרטיסי טיסה, אישורי מלון, ביטוח...) ----------
    נשמרים רק בטלפון (NPhone.writeFile ב-docs/קבצים/), ולא עולים לענן ולא לקבוצה (docs לא ב-CL_COLS).
    רשומה: {id, name (השם שנדב נותן), file (שם הקובץ המקורי), path, mime, size, cat, act (פעילות בלו"ז, אופציונלי), note, addedAt, updatedAt} */
-const DOC_CATS = [['flight', '✈️', 'טיסות'], ['hotel', '🏨', 'מלונות'], ['car', '🚗', 'רכב'], ['pass', '🎫', 'סקי פס'],
+const DOC_CATS = [['flight', '✈️', 'טיסות'], ['hotel', '🏨', 'מלונות'], ['car', '🚗', 'רכב'], ['pass', '🎫', 'כרטיסים'],
   ['ins', '🛡️', 'ביטוח'], ['id', '🪪', 'דרכונים ותעודות'], ['other', '📄', 'אחר']];
 const DOC_MAX = 15 * 1024 * 1024;
 const DOC_MIME = {pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic',

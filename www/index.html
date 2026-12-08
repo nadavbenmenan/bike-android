@@ -393,7 +393,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
 <main class="screen" id="scr-files" hidden>
   <button class="pf-back" type="button" data-back="1">‹ חזרה ללו״ז</button>
   <div class="card"><h2><span>📁</span><span>הקבצים שלי</span><span class="side" id="fl-size"></span></h2>
-    <div class="note" style="margin-top:-4px">🔒 נשמרים רק בטלפון שלך (ובגיבוי). לא עוברים לחברי הקבוצה.</div>
+    <div class="note" style="margin-top:-4px">🔒 נשמרים רק בטלפון שלך (ובגיבוי). לא עוברים לאף אחד.</div>
     <input type="search" id="fl-q" placeholder="חיפוש לפי שם" aria-label="חיפוש קובץ" autocomplete="off">
   </div>
   <div class="chips" id="fl-cats"></div>
@@ -414,7 +414,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
     <div class="field"><label for="s-accent">צבע ראשי</label><input type="color" id="s-accent" style="height:44px;padding:4px"></div>
     <div class="field"><label>סדר הלשוניות (לו״ז תמיד מוצגת)</label><div id="pf-nav"></div></div>
     <div class="field"><label for="pf-start">מסך פתיחה</label><select id="pf-start"></select></div>
-    <div class="field"><label for="pf-name">השם שלי (מה שחברי הקבוצה רואים)</label><input id="pf-name" autocomplete="off"></div>
+    <div class="field"><label for="pf-name">השם שלי</label><input id="pf-name" autocomplete="off"></div>
   </div>
   <div class="pf-pg card pf-tg" data-pg="behav" id="pf-behav"></div>
   <div class="pf-pg card pf-tg" data-pg="ski" id="pf-ski"></div>
@@ -471,7 +471,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
 <dialog id="dlg-prof" aria-label="הפרופיל שלי"><div class="dlg"><h2>👤 הפרופיל שלי</h2>
   <div class="prof-top"><span id="prof-av"></span><div class="btns" style="flex-direction:column;align-items:stretch">
     <button class="btn" type="button" id="prof-new">📷 תמונה חדשה</button><button class="btn" type="button" id="prof-crop">✏️ עריכה וגזירה</button><button class="btn del" type="button" id="prof-del">🗑 הסרת התמונה</button></div></div>
-  <div class="field"><label for="prof-name">השם שלי (מה שחברי הקבוצה רואים)</label><input id="prof-name" autocomplete="off" maxlength="40"></div>
+  <div class="field"><label for="prof-name">השם שלי</label><input id="prof-name" autocomplete="off" maxlength="40"></div>
   <div class="btns"><button class="btn" type="button" id="prof-cancel">סגירה</button><button class="btn primary" type="button" id="prof-ok">✓ שמירה</button></div></div></dialog>
 <dialog id="dlg-ride" aria-label="סיכום רכיבה"><div class="dlg"><h2 id="rd-h">🚴 רכיבה</h2><div id="rd-body"></div>
   <div class="btns"><button class="btn del" type="button" id="rd-del">🗑 מחיקה</button><button class="btn" type="button" id="rd-edit">✏️ עריכה</button><button class="btn primary" type="button" id="rd-close">סגירה</button></div></div></dialog>
@@ -494,7 +494,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 13;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 14;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -1066,7 +1066,7 @@ $('prof-cancel').onclick = () => $('dlg-prof').close();
 $('prof-ok').onclick = () => { const n = $('prof-name').value.trim(); if(n) setMyName(n); $('dlg-prof').close(); renderAll(); toast('✓ הפרופיל נשמר'); };
 async function photoMenu(){
   sheet('📷 התמונה שלי', [['📷 בחירת תמונה', pickPhoto], myPhoto() && ['✏️ עריכה וגזירה', editPhoto], myPhoto() && ['🗑 הסרת התמונה', () => { store(PHOTO_KEY, null); store(PHOTO_SRC, null); profileSync(); renderAll(); mapDraw(); }]],
-    'תמונת פנים ברורה. החברים רואים אותך איתה במפה ובקבוצה');
+    'תמונת פנים ברורה. היא מסמנת אותך במפה');
 }
 /** הפרופיל שלי בקבוצה (שם ותמונה): מעדכנים רק כשמשהו השתנה */
 function profileSync(){
@@ -1078,15 +1078,15 @@ function profileSync(){
 async function askPhotoOnce(){
   if(myPhoto() || store(PFX + 'נשאל-תמונה') || !clActive()) return;
   store(PFX + 'נשאל-תמונה', '1');
-  if(await sure('להוסיף תמונת פנים? החברים בקבוצה יראו אותך איתה במפה', '📷 בחירת תמונה', {no: 'אחר כך'})) pickPhoto();
+  if(await sure('להוסיף תמונת פנים? היא תסמן אותך במפה', '📷 בחירת תמונה', {no: 'אחר כך'})) pickPhoto();
 }
 async function editMyName(){
-  const r = await ask('השם שלי', [{label: 'מה שחברי הקבוצה רואים', value: D.config.userName || '', req: true}], {ok: 'שמירה'});
+  const r = await ask('השם שלי', [{label: 'שם', value: D.config.userName || '', req: true}], {ok: 'שמירה'});
   if(r) setMyName(r[0]);
 }
 async function clAskName(){
   if((D.config.userName || '').trim()) return D.config.userName.trim();
-  const r = await ask('השם שלך', [{label: 'יופיע לחברי הקבוצה', req: true}], {ok: 'המשך'});
+  const r = await ask('השם שלך', [{label: 'שם', req: true}], {ok: 'המשך'});
   if(!r) return null;
   saveConfig({userName: r[0]}); return r[0];
 }
@@ -1101,7 +1101,7 @@ async function clCreate(){
   const name = clClean(r[0]), code = clClean(r[1]), key = clNameKey(code);
   if(key.replace(/[\s-]/g, '').length < 2) return toast('שם ייחודי קצר מדי', {err: true});
   const me = await clAskName(); if(!me) return;
-  if(!myPhoto() && await sure('להוסיף תמונת פנים? החברים יראו אותך איתה במפה', '📷 בחירת תמונה', {no: 'אחר כך'})) await pickPhoto();
+  if(!myPhoto() && await sure('להוסיף תמונת פנים? היא תסמן אותך במפה', '📷 בחירת תמונה', {no: 'אחר כך'})) await pickPhoto();
   store(PFX + 'נשאל-תמונה', '1');
   try{
     const f = await clLoad(), u = await clUser();
@@ -1124,7 +1124,7 @@ async function clJoin(){
   if(!r) return;
   const key = clNameKey(r[0]); if(!key) return;
   const me = await clAskName(); if(!me) return;
-  if(!myPhoto() && await sure('להוסיף תמונת פנים? החברים יראו אותך איתה במפה', '📷 בחירת תמונה', {no: 'אחר כך'})) await pickPhoto();
+  if(!myPhoto() && await sure('להוסיף תמונת פנים? היא תסמן אותך במפה', '📷 בחירת תמונה', {no: 'אחר כך'})) await pickPhoto();
   store(PFX + 'נשאל-תמונה', '1');
   try{
     const f = await clLoad(), u = await clUser(), n = await f.fs.getDoc(clNameRef(key));
@@ -1225,7 +1225,7 @@ function renderPfShare(){
   const row = (attr, i, t, sub, side) => `<button type="button" class="more-row" ${attr}><span class="i">${i}</span><span class="b"><span class="t">${t}</span><span class="s">${sub}</span></span><span class="side">${side || '‹'}</span></button>`;
   let h = clReqsHtml();
   h += row('data-myname="1"', '👤', 'השם שלי', esc((D.config.userName || '').trim() || 'עוד לא נבחר') + ' · מה שחברים רואים', '✏️');
-  h += row('data-photo="1"', myPhoto() ? avatar({uid: 'me', me: true, name: clMyName()}) : '📷', 'התמונה שלי', myPhoto() ? 'מופיעה במפה ובקבוצה' : 'עוד אין. החברים יראו אותך איתה במפה', '✏️');
+  h += row('data-photo="1"', myPhoto() ? avatar({uid: 'me', me: true, name: clMyName()}) : '📷', 'התמונה שלי', myPhoto() ? 'מופיעה במפה' : 'עוד אין. היא תסמן אותך במפה', '✏️');
   if(l){
     const mem = members();
     h += row(`data-m="${esc(l.gid)}"`, '👥', esc(l.name), [l.code ? '🔗 ' + esc(l.code) : '', mem.length ? mem.length + ' חברים' : ''].filter(Boolean).join(' · '));
@@ -1573,8 +1573,8 @@ async function nativeInit(){
   try{
     await NLN.requestPermissions();
     await NLN.createChannel({id: 'sched', name: 'לו״ז', description: 'תזכורות לפעילויות', importance: 4, visibility: 1, vibration: true});
-    await NLN.createChannel({id: 'ski', name: 'רכיבה', description: 'זמן לחזור, סטייה מהמסלול', importance: 4, visibility: 1, vibration: true});
-    await NLN.createChannel({id: 'group', name: 'קבוצה', description: 'נקודות מפגש והודעות', importance: 4, visibility: 1, vibration: true});
+    await NLN.createChannel({id: 'ski', name: 'רכיבה', description: 'סטייה מהמסלול והגעה', importance: 4, visibility: 1, vibration: true});
+    try{ await NLN.deleteChannel({id: 'group'}); }catch(e){}   // אופניים: אין קבוצה (8.12.2026)
     NLN.addListener('localNotificationActionPerformed', a => { const u = a?.notification?.extra?.u || ''; if(u.startsWith('#')) show(u.slice(1)); });
   }catch(e){}
   // טיימרים שנעצרו מההתראה כשהאפליקציה הייתה סגורה (מהתבנית: takeEvents)
@@ -1691,7 +1691,7 @@ function openAct(id, day){
   $('act-h').textContent = actEdit ? 'עריכת פעילות' : 'פעילות חדשה · ' + dayLetter(actDay);
   $('act-title').value = a.title; $('act-start').value = a.start; $('act-end').value = a.end || '';
   actKind = a.kind || 'other';
-  $('act-kind').innerHTML = Object.keys(KIND_HE).map(k => `<button type="button" data-k="${k}" class="${k === actKind ? 'on' : ''}">${ל.KIND_ICON[k] || ''} ${KIND_HE[k]}</button>`).join('');
+  $('act-kind').innerHTML = Object.keys(KIND_HE).filter(k => !['lift', 'hotel'].includes(k)).map(k => `<button type="button" data-k="${k}" class="${k === actKind ? 'on' : ''}">${ל.KIND_ICON[k] || ''} ${KIND_HE[k]}</button>`).join('');
   $('act-desc').value = a.desc || ''; $('act-note').value = a.note || '';
   $('act-remind').value = a.remind == null ? '' : String(a.remind);
   $('act-plan').innerHTML = '<option value="">בלי</option>' + ל.plansSorted(D.plans).map(p => `<option value="${esc(p.id)}"${p.id === a.plan ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
@@ -2404,7 +2404,7 @@ function popHtml(){
     if(!me) return '<h3>◎ המיקום שלי</h3><div class="row">אין מיקום עדיין</div>';
     const w = ל.whereAmI(G, me.lat, me.lon), age = now - me.t, home = ל.routeHome(G, me.lat, me.lon, ropts());
     return `<h3>◎ אני</h3><div class="row"><span>${esc(ל.STATUS_HE[liveSt] || '')}</span>${w ? `<span>${esc(w.name)}</span>` : ''}${me.alt != null ? `<span>⛰ <b>${bdi(Math.round(me.alt) + ' מ׳')}</b></span>` : ''}<span>${age > 60e3 ? 'לפני ' + esc(ל.durText(age)) : 'עכשיו'}</span></div>
-      ${home ? `<div class="row">🏁 חזרה לרכבל 83: <b>${bdi(Math.round(home.sec / 60) + ' דק׳')}</b></div>` : ''}
+      ${home ? `<div class="row">🏁 חזרה הביתה: <b>${bdi(Math.round(home.sec / 60) + ' דק׳')}</b></div>` : ''}
       <div class="btns">${home ? '<button class="btn primary" type="button" data-pop="home">🏁 חזרה לרכבל 83</button>' : ''}</div>`;
   }
   if(popKind === 'friend'){
@@ -2440,8 +2440,8 @@ function popHtml(){
     const p = live(D.plans).find(x => x.id === popData); if(!p) return '';
     const s = ל.planSummary(G, p, ropts()), comp = todayCompletion(p);
     return `<h3>${s.loop ? '🔄' : '🗺️'} ${esc(p.name)}</h3><div class="he">${esc(s.area)}${s.loop ? ' · מסלול מעגלי' : ''}${p.day ? ' · ' + esc(dayLetter(p.day)) : ''}</div>
-      <div class="row"><span>📏 <b>${bdi(km(s.dist) + ' ק״מ')}</b></span><span>↓ <b>${bdi(s.down.toLocaleString() + ' מ׳')}</b></span><span>⏱ <b>${bdi(Math.round(s.sec / 60) + ' דק׳')}</b></span><span>${s.lifts} רכבלים · ${s.pistes} מסלולים</span></div>
-      ${s.problems.length ? `<div class="alert">⚠️ ${esc(s.problems[0].text)}</div>` : ''}${s.superski && pref('pass') === 'local' ? '<div class="alert soon">🎫 חלק מהתוכנית דורש Dolomiti Superski</div>' : ''}
+      <div class="row"><span>📏 <b>${bdi(km(s.dist) + ' ק״מ')}</b></span><span>↑ <b>${bdi((s.up || 0).toLocaleString() + ' מ׳')}</b></span><span>⏱ <b>${bdi(Math.round(s.sec / 60) + ' דק׳')}</b></span><span>${s.pistes} שבילים ורחובות</span></div>
+      ${s.problems.length ? `<div class="alert">⚠️ ${esc(s.problems[0].text)}</div>` : ''}
       ${comp ? `<div class="row">היום בוצע <b>${Math.round(comp.pct * 100)}%</b>${comp.done ? ' ✓' : ''}</div>` : ''}
       <div class="btns"><button class="btn primary" type="button" data-pop="navplan"${s.valid ? '' : ' disabled'}>▶ התחלת ניווט</button><button class="btn" type="button" data-pop="editplan">✏️ עריכה</button></div>`;
   }
@@ -2467,7 +2467,7 @@ $('map-pop').onclick = async e => {
   if(k === 'meetmove'){ const m = ל.meetActive(grp('meet'), Date.now()); if(m) meetPickStart(m); return; }
   if(k === 'pickok'){ const pt = meetPick; meetPick = null; return setMeet({lat: pt.lat, lon: pt.lon, name: pt.name || placeName(pt)}); }
   if(k === 'pickno'){ meetPick = null; popClose(); mapDraw(); return; }
-  if(k === 'home'){ const r = ל.routeHome(G, me.lat, me.lon, ropts()); if(r) navStartR(r, 'חזרה לרכבל 83'); return; }
+  if(k === 'home'){ const r = ל.routeHome(G, me.lat, me.lon, ropts()); if(r) navStartR(r, 'חזרה הביתה'); return; }
   if(k === 'join'){
     const f = friendsLive().find(x => x.uid === popData); if(!f || !me) return toast('צריך מיקום שלי ושל החבר/ה', {err: true});
     const r = ל.joinFriend(G, me, f, ropts()); if(!r || !r.edges) return toast('לא נמצאה דרך', {err: true});
@@ -2604,7 +2604,7 @@ $('map-banner').onclick = e => {
   if(e.target.closest('[data-navstop]')) return navStop();
   if(e.target.closest('[data-navedit]')) return openPlanEditor(NAV.planId);   // עריכה תוך כדי רכיבה (7.12.2026)
   if(e.target.closest('[data-gomeet2]')) return navToMeet();
-  if(e.target.closest('[data-gohome]')){ const me = myPos(); const r = me && ל.routeHome(G, me.lat, me.lon, ropts()); if(r) navStartR(r, 'חזרה לרכבל 83'); }
+  if(e.target.closest('[data-gohome]')){ const me = myPos(); const r = me && ל.routeHome(G, me.lat, me.lon, ropts()); if(r) navStartR(r, 'חזרה הביתה'); }
 };
 /** התראת חזרה: פעם אחת לכל רמה ביום */
 function retCheck(){
@@ -2886,7 +2886,7 @@ function recordCheck(){
 }
 function recordsHtml(){
   const rr = ל.routeRecords(allRuns()); if(!rr.length) return '';
-  return `<div class="card"><h2>🏆 שיפור זמנים<span class="side">קטעי רכיבה שגלשתי יותר מפעם אחת</span></h2><table class="tbl"><tr><th>ירידה</th><th>פעמים</th><th>שיא</th><th>אחרונה</th><th>שינוי</th></tr>
+  return `<div class="card"><h2>🏆 שיפור זמנים<span class="side">קטעים שרכבתי בהם יותר מפעם אחת</span></h2><table class="tbl"><tr><th>קטע</th><th>פעמים</th><th>שיא</th><th>אחרונה</th><th>שינוי</th></tr>
     ${rr.slice(0, 12).map(r => `<tr><td><span class="dbadge" style="background:${ל.DIFF_COLOR[r.d] || '#777'}">${esc(G.el(r.el)?.r || '')}</span> ${esc(ל.nameHe(G.el(r.el)?.n) || r.name)}</td><td>${r.n}</td><td><b>${mmss(r.best.sec * 1000)}</b></td><td>${mmss(r.last.sec * 1000)}${r.isBest ? ' 🏆' : ''}</td>
       <td style="color:${r.diff < 0 ? 'var(--ok)' : r.diff > 0 ? 'var(--bad)' : 'inherit'}">${r.diff ? (r.diff < 0 ? '▼ ' : '▲ ') + Math.abs(Math.round(r.diff)) + ' שנ׳' : '='}</td></tr>`).join('')}</table>
     <div class="note">▼ ירוק: מהר יותר מהפעם הקודמת. נספרות רק קטעי רכיבה מלאות (לפחות 85% מהאורך)</div></div>`;
@@ -3013,12 +3013,12 @@ function statsHtml(){
   }
   const sp = ל.timeSplit(st);
   h += `<div class="card"><h2>🕐 חלוקת זמן</h2><div class="donut-wrap">${donut(sp, st.total)}<ul>${sp.map(x => `<li><i style="background:${KIND_COL[x.k]}"></i>${KIND_IC[x.k]} ${esc(x.name)}<b>${hm(x.ms)} · ${Math.round(x.pct * 100)}%</b></li>`).join('')}</ul></div></div>`;
-  h += `<div class="card"><h2>🗻 מרחק כולל ${bdi(km(st.dist.ski) + ' ק״מ')}</h2><div class="note" style="margin:0">${st.runs} קטעי רכיבה · ${st.liftRides} רכבלים · ${st.pistes} מסלולים שונים · ירידה מצטברת ${bdi(Math.round(st.vert.down).toLocaleString() + ' מ׳')}${st.alt.max != null ? ' · גובה מרבי ' + bdi(Math.round(st.alt.max).toLocaleString() + ' מ׳') : ''}</div></div>`;
+  h += `<div class="card"><h2>🚴 מרחק כולל ${bdi(km(st.dist.ski) + ' ק״מ')}</h2><div class="note" style="margin:0">${st.runs} קטעי רכיבה · ${st.pistes} שבילים ורחובות שונים · עלייה מצטברת ${bdi(Math.round(st.vert.up).toLocaleString() + ' מ׳')}${st.alt.max != null ? ' · גובה מרבי ' + bdi(Math.round(st.alt.max).toLocaleString() + ' מ׳') : ''}</div></div>`;
   h += `<div class="card"><h2>🧩 פילוח לפי פעילות</h2><table class="tbl"><tr><th>פעילות</th><th>זמן</th><th>מרחק</th><th>ממוצעת</th><th>שיא</th></tr>
     ${sp.map(x => `<tr><td>${KIND_IC[x.k]} ${esc(x.name)}</td><td>${hm(x.ms)}</td><td>${x.k === 'ski' ? bdi(km(st.dist.ski) + ' ק״מ') : x.k === 'lift' ? bdi(km(st.dist.lift) + ' ק״מ') : '–'}</td><td>${x.k === 'ski' ? bdi(st.speed.avg.toFixed(1)) : '–'}</td><td>${x.k === 'ski' ? bdi(st.speed.max.kmh.toFixed(1)) : '–'}</td></tr>`).join('')}</table></div>`;
   const runs = st.runList.slice(-8).reverse();
-  if(runs.length) h += `<div class="card"><h2>🚴 הגלישות האחרונות</h2><table class="tbl"><tr><th>מסלול</th><th>שעה</th><th>מרחק</th><th>ממוצעת</th><th>שיא</th></tr>
-    ${runs.map(r => `<tr class="click" data-run="${r.t0}"><td><span class="dbadge" style="background:${ל.DIFF_COLOR[r.d] || '#777'}">${esc((G.el(r.el)?.r) || '')}</span> ${esc(ל.nameHe(G.el(r.el)?.n) || r.name)}</td><td>${esc(clockAt(r.t0))}</td><td>${bdi(km(r.dist))}</td><td>${bdi(r.avg.toFixed(1))}</td><td>${bdi(r.max.toFixed(1))}</td></tr>`).join('')}</table><div class="note">לחיצה: הירידה במפה</div></div>`;
+  if(runs.length) h += `<div class="card"><h2>🚴 הקטעים האחרונים</h2><table class="tbl"><tr><th>שביל / רחוב</th><th>שעה</th><th>מרחק</th><th>ממוצעת</th><th>שיא</th></tr>
+    ${runs.map(r => `<tr class="click" data-run="${r.t0}"><td><span class="dbadge" style="background:${ל.DIFF_COLOR[r.d] || '#777'}">${esc((G.el(r.el)?.r) || '')}</span> ${esc(ל.nameHe(G.el(r.el)?.n) || r.name)}</td><td>${esc(clockAt(r.t0))}</td><td>${bdi(km(r.dist))}</td><td>${bdi(r.avg.toFixed(1))}</td><td>${bdi(r.max.toFixed(1))}</td></tr>`).join('')}</table><div class="note">לחיצה: הקטע במפה</div></div>`;
   return h + recordsHtml() + boardHtml();
 }
 function boardHtml(){
@@ -3070,7 +3070,7 @@ $('perf-body').addEventListener('click', async e => {
   if(t.closest('[data-newplan]')) return planCreate(true);
   const pm = t.closest('[data-planmv]'); if(pm){ const [id, dir] = pm.dataset.planmv.split(':'); savePlans(ל.planMove(D.plans, id, +dir, Date.now())); return; }
   const pa = t.closest('[data-planact]'); if(pa){ const [k, id] = pa.dataset.planact.split(':'); return planAction(k, id); }
-  if(t.closest('[data-howto]')) return ask('❗ איך זה עובד?', [], {note: 'כל תוכנית שנשמרת כאן מופיעה בפס הלשוניות למעלה במסך המסלולים, באותו סדר (1, 2, 3…).\n\nבעריכה: לוחצים על המסלולים והרכבלים במפה לפי הסדר שבו רוכבים ועולים. "השלמת חיבורים" ממלאת חוליות חסרות.\n\nאפשר לשייך תוכנית ליום בלו״ז, ואז היא מופיעה ליד הרכיבה של אותו יום.', ok: 'הבנתי', no: 'סגירה'});
+  if(t.closest('[data-howto]')) return ask('❗ איך זה עובד?', [], {note: 'כל תוכנית שנשמרת כאן מופיעה בפס הלשוניות למעלה במסך המסלולים, באותו סדר (1, 2, 3…).\n\nבעריכה: לוחצים על השבילים והרחובות במפה לפי הסדר שבו רוכבים. "השלמת חיבורים" ממלאת חוליות חסרות.\n\nאפשר לשייך תוכנית ליום בלו״ז, ואז היא מופיעה ליד הרכיבה של אותו יום.', ok: 'הבנתי', no: 'סגירה'});
   // היסטוריה
   const hd = t.closest('[data-hday]'); if(hd){ hsDay = hsDay === hd.dataset.hday ? null : hd.dataset.hday; if(hsDay && !ANA[hsDay]) await analyze(hsDay); renderPerf(); return; }
   const hs = t.closest('[data-hstat]'); if(hs){ stDay = hs.dataset.hstat; perfTab = 'stats'; renderPerf(); return; }
@@ -3090,7 +3090,7 @@ async function replayDay(d, at, run){
   mapTab = 'map'; NAV = null; show('map');
   if(pt) centerOn(MV, pt.lat, pt.lon, Math.max(MV.z, 15));
   else { const g = lines.flatMap(l => l.g), la = g.map(x => x[0]), lo = g.map(x => x[1]); centerOn(MV, (Math.min(...la) + Math.max(...la)) / 2, (Math.min(...lo) + Math.max(...lo)) / 2, 13.5); }
-  toast(run ? '🚴 הירידה במפה' : pt ? '📍 ' + clockAt(pt.t) : '🎞️ ' + dayLetter(d) + ' על המפה (צבע לפי מהירות)', {ms: 4000});
+  toast(run ? '🚴 הקטע במפה' : pt ? '📍 ' + clockAt(pt.t) : '🎞️ ' + dayLetter(d) + ' על המפה (צבע לפי מהירות)', {ms: 4000});
   mapDraw();
 }
 
@@ -3328,7 +3328,7 @@ function histHtml(){
 function segFix(d, i){
   const sg = ANA[d]?.a.segs[i]; if(!sg) return;
   const put = ch => { const f = storeJson(FIX_KEY, {}); f[d] = Object.assign({}, f[d] || {}, {[sg.t0]: Object.assign({}, (f[d] || {})[sg.t0] || {}, ch)}); store(FIX_KEY, JSON.stringify(f)); ANA[d].dirty = true; analyze(d).then(renderPerf); toast('✓ תוקן'); };
-  sheet(KIND_IC[sg.k] + ' ' + clockAt(sg.t0) + '–' + clockAt(sg.t1), [...ל.KINDS.filter(k => k !== sg.k).map(k => [KIND_IC[k] + ' זה היה: ' + ל.KIND_HE[k], () => put({k})]),
+  sheet(KIND_IC[sg.k] + ' ' + clockAt(sg.t0) + '–' + clockAt(sg.t1), [...ל.KINDS.filter(k => k !== sg.k && k !== 'lift' && k !== 'queue').map(k => [KIND_IC[k] + ' זה היה: ' + ל.KIND_HE[k], () => put({k})]),
     sg.fixed && ['↺ ביטול התיקון', () => { const f = storeJson(FIX_KEY, {}); if(f[d]) delete f[d][sg.t0]; store(FIX_KEY, JSON.stringify(f)); ANA[d].dirty = true; analyze(d).then(renderPerf); }]], 'הזיהוי האוטומטי טעה? בוחרים מה זה היה באמת');
 }
 
@@ -3607,7 +3607,7 @@ function renderPrefs(){
   const n = groupSize(), pp = ל.powerPlan(D.config, Math.max(2, n), 0), P = ל.POWER[pref('power')] || ל.POWER.normal;
   $('pf-power').innerHTML = prefRow('offline') + `<div class="field"><label>עדכונים בזמן אמת</label><div class="opts">${Object.entries(ל.POWER).map(([k, x]) => `<button type="button" data-sp="power" data-v="${k}" class="${pref('power') === k ? 'on' : ''}">${esc(x.label)}</button>`).join('')}</div>
     <div class="note">${esc(P.note)}.\nבעמידה ממושכת (מעל 3 דקות, למשל בצהריים) ה-GPS מאט לבד.</div></div>
-    <div class="note">📍 ${pref('offline') ? 'ללא אינטרנט: המיקום לא נשלח לאף אחד.' : pp.share ? `לחברים: כל ${pp.share.moving} שנ׳ בתנועה, כל ${pp.share.still} שנ׳ בעמידה (לפי ${Math.max(2, n)} בקבוצה).` : 'המיקום לא משותף (הגדרות ← קבוצה).'}
+    <div class="note">📍 ${pref('offline') ? 'ללא אינטרנט: המיקום לא נשלח לאף אחד.' : 'המיקום נשאר בטלפון.'}
 ${pref('offline') ? '' : '🔋 מה עוד חוסך: "חיסכון בסוללה", סגנון מפה "שטח בלבד" (הגדרות ← תצוגה), ולסגור את המסך (הרכיבה ממשיכה).'}</div>`;
   // קבוצה: שיתוף רק בהסכמה
   renderPfShare();
@@ -3658,8 +3658,8 @@ $('pf-data').onclick = e => {
   if(k === 'restore') return restoreBackup();
   if(k === 'xsched') return exportCsv('לוז', [['יום', 'תאריך', 'התחלה', 'סוף', 'פעילות', 'סוג', 'פרטים', 'הערה', 'מצב'],
     ...ל.timed(D.sched).map(x => [dayLetter(x.day), x.day, x.a.start, x.a.end, x.a.title, KIND_HE[x.a.kind] || '', x.a.desc, x.a.note, {done: 'בוצע', cancelled: 'בוטל'}[x.a.status] || ''])]);
-  if(k === 'xperf') return exportCsv('ביצועים', [['יום', 'תאריך', 'זמן כולל', 'זמן רכיבה', 'זמן רכבלים', 'מרחק רכיבה (ק״מ)', 'קטעי רכיבה', 'רכבלים', 'ירידה מצטברת (מ׳)', 'מהירות ממוצעת', 'מהירות שיא'],
-    ...dataDays().map(d => { const s = SUM[d].stats; return [dayLetter(d), d, hm(s.total), hm(s.time.ski), hm(s.time.lift), km(s.dist.ski), s.runs, s.liftRides, Math.round(s.vert.down), s.speed.avg.toFixed(1), s.speed.max.kmh.toFixed(1)]; })]);
+  if(k === 'xperf') return exportCsv('ביצועים', [['יום', 'תאריך', 'זמן כולל', 'זמן רכיבה', 'מרחק רכיבה (ק״מ)', 'קטעי רכיבה', 'עלייה מצטברת (מ׳)', 'מהירות ממוצעת', 'מהירות שיא'],
+    ...dataDays().map(d => { const s = SUM[d].stats; return [dayLetter(d), d, hm(s.total), hm(s.time.ski), km(s.dist.ski), s.runs, Math.round(s.vert.up), s.speed.avg.toFixed(1), s.speed.max.kmh.toFixed(1)]; })]);
   if(k.startsWith('gpx:')){ const d = k.slice(4); dayPoints(d).then(pts => exportText(`רכיבה-${d}.gpx`, ל.gpx(pts, 'רכיבה ' + d), 'application/gpx+xml')); }
 };
 /** "לאקסל": CSV עם BOM (נפתח באקסל עם עברית תקינה) */
