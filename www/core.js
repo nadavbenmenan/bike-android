@@ -1912,6 +1912,9 @@ const SKI_PREFS = [
   {k: 'shareLoc', label: 'שיתוף מיקום עם הקבוצה', type: 'toggle', def: false},
   {k: 'shareBattery', label: 'שיתוף סוללה עם הקבוצה', type: 'toggle', def: false},
   {k: 'shareStats', label: 'שיתוף נתוני רכיבה עם הקבוצה', type: 'toggle', def: true},
+  // קול (בקשת נדב 8.12.2026): אפשר לכבות הכול, ומה שנאמר הוא מילה אחת
+  {k: 'voice', label: '🔊 קול (מילה אחת: התחלה, השהייה, המשך, סיום, סטייה)', type: 'toggle', def: true},
+  {k: 'autoPause', label: '⏸ השהייה אוטומטית אחרי חצי דקה בלי תנועה (וממשיך לבד כשזזים)', type: 'toggle', def: true},
   {k: 'warmVoice', label: 'הקראת התרגיל הבא בחימום', type: 'toggle', def: true},
   {k: 'warmBeep', label: 'צפצוף במעבר תרגיל', type: 'toggle', def: true},
   // אופניים: נקודות במפה. ברזיות מוצגות, השאר רק אם מפעילים (בקשת נדב 7.12.2026: מסך נקי)
@@ -2087,6 +2090,36 @@ function geocodeParse(j) {
   return (Array.isArray(j) ? j : []).filter(r => r && isFinite(+r.lat) && isFinite(+r.lon)).map(r => ({
     name: String(r.display_name || '').split(',').slice(0, 3).join(',').trim(), lat: +(+r.lat).toFixed(6), lon: +(+r.lon).toFixed(6)}));
 }
+/* --- עריכה של רכיבה / יום (בקשת נדב 8.12.2026: "שיהיה אפשר לערוך/למחוק רכיבות") --- */
+/** "HH:MM" באותו יום של ref (לפי אזור הזמן) → ms. לא תקין: null */
+function clockToMs(ref, hhmm, tz) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim()); if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  const d = new Date(ref + tzOffset(ref, tz)), cur = ((d.getUTCHours() * 60 + d.getUTCMinutes()) * 60 + d.getUTCSeconds()) * 1000 + d.getUTCMilliseconds();
+  return ref - cur + (+m[1] * 60 + +m[2]) * 60000;
+}
+/** הנקודות בין t0 ל-t1, בלי מה שבתוך השהייה */
+function trimPoints(pts, t0, t1, pauses) { return (pts || []).filter(p => p.t >= t0 && p.t <= t1 && !(pauses || []).some(([a, b]) => p.t > a && p.t < b)); }
+/** רכיבה אחרי עריכה: שם, והתחלה/סיום בתוך הרכיבה המקורית (אי אפשר להאריך: אין נקודות מחוץ לה). מרחק וזמן מחושבים מחדש.
+ *  ed = {name, t0, t1}. פחות מדקה: null */
+function rideEdit(r, ed, pts) {
+  const T1 = r.t1 || r.t0, t0 = Math.max(r.t0, ed.t0 ?? r.t0), t1 = Math.min(T1, ed.t1 ?? T1);
+  if (!(t1 - t0 >= 60000)) return null;
+  const pauses = (r.pauses || []).map(([a, b]) => [Math.max(a, t0), Math.min(b, t1)]).filter(([a, b]) => b > a);
+  const P = cleanTrack(trimPoints(pts, t0, t1)); let d = 0;
+  for (let i = 1; i < P.length; i++) if (!pauseBetween(pauses, P[i - 1].t, P[i].t)) d += hav(P[i - 1].lat, P[i - 1].lon, P[i].lat, P[i].lon);
+  const name = ed.name != null ? String(ed.name).trim().slice(0, 40) : r.name;
+  const out = Object.assign({}, r, {t0, t1, pauses, pausedAt: 0, name: name || undefined, edited: true});
+  out.dist = Math.round(d); out.sec = Math.round(rideActiveMs(out) / 1000);
+  return out;
+}
+/** השהייה אוטומטית (בקשת נדב 8.12.2026): חצי דקה בלי תנועה. בטלפון השירות ברקע עושה את זה (אותם ספים); כאן לבדיקה ולאתר.
+ *  pts = הנקודות האחרונות. עומדים: כל הנקודות המדויקות ב-30 השניות האחרונות בתוך 15 מ׳ מהאחרונה, ובלי מהירות מעל 1.5 מ׳/ש׳ */
+const AUTO_PAUSE = {sec: 30, still: 15, moveM: 20, spd: 1.5};
+function isStill(pts, now) {
+  const P = (pts || []).filter(p => p.acc == null || p.acc <= 40), last = P[P.length - 1];
+  if (!last || now - P[0].t < AUTO_PAUSE.sec * 1000) return false;
+  return P.filter(p => p.t >= now - AUTO_PAUSE.sec * 1000).every(p => hav(p.lat, p.lon, last.lat, last.lon) <= AUTO_PAUSE.still && !(p.spd > AUTO_PAUSE.spd));
+}
 /** האם ידוע לאן רוכבים במסלול (בקשת נדב 8.12.2026: "רוב השבילים דו-כיווניים, עדיף לא לציין כיוון אם לא יודעים").
  *  לא ידוע: כל המסלול הוא קו אחד שאפשר לרכוב בו לשני הכיוונים (אין קו הבא שקובע מאיפה לאן) */
 function routeDirKnown(G, eids) {
@@ -2177,6 +2210,6 @@ return {
   WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, NAME_HE, nameHe, SKI_PREFS, skiPref, routeOpts, POWER, netAllowed, powerPlan,
   meetMark, meetActive, meetCancel, tripSummary,
   DOC_CATS, DOC_MAX, DOC_MIME, docExt, docMime, docIsImage, docGuessCat, docTitle, docNew, docFileName, docsView, actDocs, sizeText,
-  PLACE_ICONS, placeNew, elLayerOn, routeDirKnown, planEl, planRange, planRangeStr, pointNode, planDragEnd, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
+  PLACE_ICONS, placeNew, elLayerOn, routeDirKnown, planEl, planRange, planRangeStr, pointNode, planDragEnd, clockToMs, trimPoints, rideEdit, isStill, AUTO_PAUSE, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
 };
 });

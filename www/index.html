@@ -474,7 +474,12 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="field"><label for="prof-name">השם שלי (מה שחברי הקבוצה רואים)</label><input id="prof-name" autocomplete="off" maxlength="40"></div>
   <div class="btns"><button class="btn" type="button" id="prof-cancel">סגירה</button><button class="btn primary" type="button" id="prof-ok">✓ שמירה</button></div></div></dialog>
 <dialog id="dlg-ride" aria-label="סיכום רכיבה"><div class="dlg"><h2 id="rd-h">🚴 רכיבה</h2><div id="rd-body"></div>
-  <div class="btns"><button class="btn primary" type="button" id="rd-close">סגירה</button></div></div></dialog>
+  <div class="btns"><button class="btn del" type="button" id="rd-del">🗑 מחיקה</button><button class="btn" type="button" id="rd-edit">✏️ עריכה</button><button class="btn primary" type="button" id="rd-close">סגירה</button></div></div></dialog>
+<dialog id="dlg-trim" aria-label="עריכה"><div class="dlg"><h2 id="tr-h">✏️ עריכת רכיבה</h2>
+  <div class="field" id="tr-name-f"><label for="tr-name">שם</label><input id="tr-name" autocomplete="off" maxlength="40" placeholder="למשל: לים ובחזרה"></div>
+  <div class="field"><label>מתי</label><div style="display:flex;gap:10px;align-items:center"><label style="flex:1">התחלה <input id="tr-t0" type="time" style="width:100%"></label><label style="flex:1">סיום <input id="tr-t1" type="time" style="width:100%"></label></div></div>
+  <div class="note" id="tr-note"></div>
+  <div class="btns"><button class="btn" type="button" id="tr-cancel">ביטול</button><button class="btn primary" type="button" id="tr-ok">✓ שמירה</button></div></div></dialog>
 <dialog id="dlg-place" aria-label="מקום"><div class="dlg"><h2 id="pl-h">📍 מקום</h2>
   <div class="field"><label for="pl-name">שם (מופיע על המפה)</label><input id="pl-name" autocomplete="off" maxlength="30"></div>
   <div class="field"><label>איור</label><div class="pl-icons" id="pl-icons"></div></div>
@@ -489,7 +494,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 12;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 13;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -1582,8 +1587,9 @@ async function nativeInit(){
 }
 function afterChangeNative(){ if(NATIVE) nativeSchedule(); }
 /** הקראה בעברית: בטלפון TTS של אנדרואיד, בדפדפן speechSynthesis */
+/** קול (בקשת נדב 8.12.2026): כבוי בהגדרות = שקט לגמרי. מה שנאמר: מילה אחת */
 function speak(text){
-  if(!text) return;
+  if(!text || !pref('voice')) return;
   if(NATIVE){ NPhone.speak({text}).catch(() => {}); return; }
   try{ const u = new SpeechSynthesisUtterance(text); u.lang = 'he-IL'; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
 }
@@ -2528,7 +2534,7 @@ function navStartR(r, name, planId){
   NAV = {compiled: r, st: ל.navStart(r), name, planId: planId || null, view: null, t0: Date.now(), lastT: Date.now()};
   if(planId){ mapTab = planId; store(NAV_KEY, JSON.stringify({planId, name, t0: NAV.t0})); }
   popClose(); fitRoute(r.edges); navTick(); renderMap(); mapDraw();
-  speak('מתחילים ניווט ל' + name);
+  speak('ניווט');
   // תוכנית = אימון (בקשת נדב 7.12.2026): אם אין רכיבה פעילה היא מתחילה, והשירות ברקע עוקב אחרי המסלול גם כשהמסך כבוי
   if(planId){ if(!rideNow()) rideStart(); else trackPush(); }
 }
@@ -2572,8 +2578,8 @@ function navTick(){
   }
   NAV.st = r.st; NAV.view = r.view;
   for(const ev of r.events){
-    if(ev.type === 'off' && pref('offRoute')){ navigator.vibrate?.([300, 150, 300]); speak('סטית מהמסלול'); notifyNow('⚠️ סטייה מהמסלול', `${Math.round(ev.d)} מ׳ מהמסלול של ${NAV.name}`, 'ski'); }
-    if(ev.type === 'back') speak('חזרת למסלול');
+    if(ev.type === 'off' && pref('offRoute')){ navigator.vibrate?.([300, 150, 300]); speak('סטייה'); notifyNow('⚠️ סטייה מהמסלול', `${Math.round(ev.d)} מ׳ מהמסלול של ${NAV.name}`, 'ski'); }
+    if(ev.type === 'back') speak('חזרה');
     if(ev.type === 'arrived'){ speak('הגעת'); toast('🏁 הגעת: ' + NAV.name, {ms: 5000}); }
   }
 }
@@ -2607,7 +2613,7 @@ function retCheck(){
   const k = PFX + 'חזרה-' + today(); const was = store(k);
   if(was === ra.level || (was === 'now' && ra.level === 'soon') || (was === 'late')) return;
   store(k, ra.level); navigator.vibrate?.([400, 200, 400]);
-  notifyNow('⏰ זמן לחזור', ra.text, 'ski'); speak(ra.text);
+  notifyNow('⏰ זמן לחזור', ra.text, 'ski'); speak('לחזור');
 }
 
 /* =====================================================================
@@ -2648,7 +2654,7 @@ function shareCfg(){
 /** מה שהשירות ברקע מקבל. בניווט לפי תוכנית: גם נקודות המסלול, כדי שימשיך לעקוב כשהמסך כבוי (7.12.2026) */
 function trackCfg(){
   const pp = ל.powerPlan(D.config, groupSize(), 0), sh = shareCfg();
-  const c = {gpsMs: pp.gpsMs, stillGpsMs: (ל.POWER[pp.profile] || ל.POWER.normal).stillGpsMs, gpsMinM: pp.gpsMinM, title: '🚴 רכיבה פעילה', since: rideNow()?.t0 || Date.now(), share: sh ? JSON.stringify(sh) : ''};
+  const c = {gpsMs: pp.gpsMs, stillGpsMs: (ל.POWER[pp.profile] || ל.POWER.normal).stillGpsMs, gpsMinM: pp.gpsMinM, title: '🚴 רכיבה פעילה', since: rideNow()?.t0 || Date.now(), share: sh ? JSON.stringify(sh) : '', voice: !!pref('voice'), autoPause: !!pref('autoPause')};
   const rd = rideNow(); if(rd) Object.assign(c, {pv: rd.pv || 0, pausedAt: rd.pausedAt || 0, pauses: rd.pauses || []});
   if(NAV && NAV.planId) Object.assign(c, {route: ל.routePoints(G, NAV.compiled.edges, 15), routeName: NAV.name, routeAt: NAV.at || NAV.t0, routeK: 0});
   return c;
@@ -2684,19 +2690,20 @@ const ridesAll = () => storeJson(RIDES_KEY, []);
 const hms = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return Math.floor(t / 3600) + ':' + String(Math.floor(t / 60) % 60).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 function rideDist(r){ const ps = ל.pauseList(r.pauses, r.pausedAt, Date.now()), P = ל.cleanTrack(track.pts.filter(p => p.t >= r.t0 && (!r.t1 || p.t <= r.t1))); let d = 0; for(let i = 1; i < P.length; i++) if(!ל.pauseBetween(ps, P[i - 1].t, P[i].t)) d += ל.hav(P[i - 1].lat, P[i - 1].lon, P[i].lat, P[i].lon); return d; }
 /** השהייה / המשך (מהאפליקציה). בטלפון: גם השירות ברקע (השעון בהתראה עוצר, לא נשמרות נקודות) */
-async function ridePause(on){
+async function ridePause(on, auto){
   const r = rideNow(); if(!r || !!r.pausedAt === on) return;
   const now = Date.now();
   if(on) r.pausedAt = now; else { r.pauses = [...(r.pauses || []), [r.pausedAt, now]]; r.pausedAt = 0; }
+  r.auto = !!(on && auto);
   r.pv = now; store(RIDE_KEY, JSON.stringify(r));
   if(on && NAV) NAV.lastT = now;
-  rideBar(); trackPush(); speak(on ? 'האימון מושהה' : 'ממשיכים');
+  rideBar(); trackPush(); speak(on ? 'השהייה' : 'המשך');
 }
 /** השהייה מכפתור בהתראה (pause.json מהשירות): חדשה ממה שבאפליקציה? מקבלים */
 function ridePauseFrom(txt){
   const r = rideNow(); if(!r || !txt) return;
   try{ const p = JSON.parse(txt); if((p.v || 0) <= (r.pv || 0)) return;
-    r.pv = p.v; r.pausedAt = p.pausedAt || 0; r.pauses = (p.pauses || []).filter(q => q[1] > r.t0); store(RIDE_KEY, JSON.stringify(r)); rideBar(); }catch(e){}
+    r.pv = p.v; r.pausedAt = p.pausedAt || 0; r.auto = !!p.auto; r.pauses = (p.pauses || []).filter(q => q[1] > r.t0); store(RIDE_KEY, JSON.stringify(r)); rideBar(); }catch(e){}
 }
 /** הרגע האחרון שזזתי (יותר מ-50 מ׳ מהנקודה האחרונה), או תחילת הרכיבה. כמו בשירות בטלפון */
 function rideMovedAt(r){
@@ -2709,12 +2716,15 @@ function rideBar(){
   const r = rideNow(), el = $('ride-bar'); if(!el) return;
   // אימון: זמן (בלי השהיות), ק״מ, ⏸/▶ ו-⏹. תוכנית = אימון עם תוכנית: אותם כפתורים, ושם התוכנית (7.12.2026)
   const pl = NAV && NAV.planId ? `<span class="pl">🗺️ ${esc(NAV.name)}</span>` : '';
-  el.innerHTML = r ? `<div class="on${r.pausedAt ? ' paused' : ''}">${pl}<span>${r.pausedAt ? '⏸' : '🚴'} <b id="ride-t">${hms(ל.rideActiveMs(r, Date.now()))}</b> <span id="ride-d">${km(rideDist(r))} ק״מ</span></span>
+  el.innerHTML = r ? `<div class="on${r.pausedAt ? ' paused' : ''}">${pl}<span>${r.pausedAt ? (r.auto ? '⏸ אוטומטי' : '⏸') : '🚴'} <b id="ride-t">${hms(ל.rideActiveMs(r, Date.now()))}</b> <span id="ride-d">${km(rideDist(r))} ק״מ</span></span>
       <button type="button" class="ps" data-ride="${r.pausedAt ? 'resume' : 'pause'}">${r.pausedAt ? '▶ המשך' : '⏸ השהייה'}</button><button type="button" class="st" data-ride="stop">⏹ סיום</button></div>`
     : `<button type="button" class="go" data-ride="go">▶ תחילת רכיבה</button>`;
 }
 setInterval(() => { const r = rideNow(); if(!r || document.hidden) return; const t = $('ride-t'); if(t) t.textContent = hms(ל.rideActiveMs(r, Date.now()));
   // באתר (בלי שירות ברקע): בדיקת עמידה כאן
+  if(!NATIVE && pref('autoPause')){ const now = Date.now(), P = track.pts.filter(p => p.t >= Math.max(r.t0, now - 45e3));
+    if(!r.pausedAt && ל.isStill(P, now)) ridePause(true, true);
+    else if(r.pausedAt && r.auto && P.length && !ל.isStill(P.filter(p => p.t > r.pausedAt), now) && P.some(p => p.t > r.pausedAt && ל.hav(p.lat, p.lon, P[P.length - 1].lat, P[P.length - 1].lon) > ל.AUTO_PAUSE.moveM)) ridePause(false); }
   if(!NATIVE && !r.pausedAt){ const mv = rideMovedAt(r), s = (Date.now() - mv) / 1000; if(s > 3 * 3600) rideStop('idle', mv); else if(s > 2 * 3600 && !rideStop.asked){ rideStop.asked = true; sure('🚴 לא זזת שעתיים. להפסיק את הרכיבה?', '⏹ להפסיק', {no: 'ממשיך'}).then(y => y && rideStop('button')); } } }, 1000);
 async function rideStart(){
   if(rideNow()) return;
@@ -2722,7 +2732,7 @@ async function rideStart(){
   store(RIDE_KEY, JSON.stringify(r));
   const ok = await recStart(false);
   if(!ok){ store(RIDE_KEY, null); rideBar(); return; }
-  rideStop.asked = false; rideBar(); toast('🚴 רכיבה התחילה. ' + (NATIVE ? 'השעון רץ גם בהתראה של הטלפון' : 'רק כל עוד הדף פתוח'), {ms: 4000});
+  rideStop.asked = false; rideBar(); speak('התחלה'); toast('🚴 רכיבה התחילה. ' + (NATIVE ? 'השעון רץ גם בהתראה של הטלפון' : 'רק כל עוד הדף פתוח'), {ms: 4000});
 }
 /** סיום: why = button (מהאפליקציה או מההתראה) / idle (3 שעות בלי תנועה). at: מתי הרכיבה הסתיימה */
 async function rideStop(why, at){
@@ -2735,7 +2745,7 @@ async function rideStop(why, at){
   store(RIDES_KEY, JSON.stringify([...ridesAll().filter(x => x.id !== r.id), r].slice(-500)));
   store(RIDE_KEY, null);
   if(recRunning || NATIVE) await recStop(true);
-  rideBar(); renderAll();
+  rideBar(); renderAll(); if(why === 'button') speak('סיום');
   toast(`🏁 ${why === 'idle' ? 'הרכיבה נעצרה לבד (3 שעות בלי תנועה). ' : ''}${hms(r.sec * 1000)} · ${km(r.dist)} ק״מ`, {ms: 6000});
 }
 document.addEventListener('click', async e => {
@@ -2870,7 +2880,7 @@ function recordCheck(){
     said.add(r.t0); ch = true;
     const nr = ל.newRecord(runs.filter(x => x.t0 < r.t0), r);
     if(nr && nr.by >= 1){ const t = `🏆 שיא אישי ב${ל.nameHe(G.el(r.el)?.n) || nr.name}: ${mmss(nr.sec * 1000)} (מהר יותר ב-${Math.round(nr.by)} שנ׳)`;
-      toast(t, {ms: 6000}); speak('שיא אישי! מהר יותר ב' + Math.round(nr.by) + ' שניות'); }
+      toast(t, {ms: 6000}); speak('שיא'); }
   }
   if(ch) store(PFX + 'שיאים-הוכרזו', JSON.stringify([...said].slice(-500)));
 }
@@ -2927,7 +2937,7 @@ function ridesHtml(){
   if(!R.length && !cur) return '';
   return `<div class="card"><h2>🚴 הרכיבות שלי<span class="side">${R.length} רכיבות · ${bdi(km(R.reduce((t, r) => t + (r.dist || 0), 0)) + ' ק״מ')}</span></h2><table class="tbl"><tr><th>מתי</th><th>זמן</th><th>מרחק</th><th>ממוצע</th></tr>
     ${cur ? `<tr><td>🔴 עכשיו</td><td>${hms(Date.now() - cur.t0)}</td><td>${km(rideDist(cur))}</td><td></td></tr>` : ''}
-    ${R.slice(0, 12).map(r => `<tr class="click" data-rid="${r.id}"><td>${esc(dayLetter(r.day))} ${clockAt(r.t0)}</td><td>${hms(r.sec * 1000)}</td><td>${bdi(km(r.dist) + ' ק״מ')}</td><td>${r.sec > 60 ? bdi((r.dist / r.sec * 3.6).toFixed(1)) : ''}</td></tr>`).join('')}</table>
+    ${R.slice(0, 12).map(r => `<tr class="click" data-rid="${r.id}"><td>${r.name ? esc(r.name) + '<br><small>' : ''}${esc(dayLetter(r.day))} ${clockAt(r.t0)}${r.name ? '</small>' : ''}</td><td>${hms(r.sec * 1000)}</td><td>${bdi(km(r.dist) + ' ק״מ')}</td><td>${r.sec > 60 ? bdi((r.dist / r.sec * 3.6).toFixed(1)) : ''}</td></tr>`).join('')}</table>
     <div class="note">לחיצה על רכיבה: סיכום, קטעים של 5 ק״מ, רבעים וחצאים</div>
     ${R.some(r => r.why === 'idle') ? '<div class="note">רכיבה שנעצרה לבד (3 שעות בלי תנועה) נשמרה עד הרגע שעצרת.</div>' : ''}</div>`;
 }
@@ -2937,7 +2947,7 @@ async function rideOpen(id){
   const r = ridesAll().find(x => x.id === id); if(!r) return;
   const P = (await dayPoints(r.day)).filter(p => p.t >= r.t0 && p.t <= (r.t1 || Date.now()) && !(r.pauses || []).some(([a, b]) => p.t > a && p.t < b));
   RD = {id, mode: RD.mode || 'km', pts: P, r};
-  $('rd-h').textContent = '🚴 ' + dayLetter(r.day) + ' · ' + clockAt(r.t0);
+  $('rd-h').textContent = '🚴 ' + (r.name ? r.name + ' · ' : '') + dayLetter(r.day) + ' · ' + clockAt(r.t0);
   rideRender(); $('dlg-ride').showModal();
 }
 function rideRender(){
@@ -2957,6 +2967,34 @@ function rideRender(){
 }
 $('rd-body').onclick = e => { const b = e.target.closest('[data-rm]'); if(b){ RD.mode = b.dataset.rm; rideRender(); } };
 $('rd-close').onclick = () => $('dlg-ride').close();
+/** עריכה ומחיקה של רכיבה (בקשת נדב 8.12.2026): שם, וקיצור ההתחלה/הסוף (למשל שכחתי לעצור). מחיקה עם "ביטול" */
+const ridesSave = R => { store(RIDES_KEY, JSON.stringify(R)); renderAll(); };
+$('rd-del').onclick = async () => {
+  const r = RD.r; if(!r || !(await sure('למחוק את הרכיבה?', '🗑 מחיקה', {no: 'ביטול'}))) return;
+  const before = ridesAll(); ridesSave(before.filter(x => x.id !== r.id)); $('dlg-ride').close();
+  toast('🗑 הרכיבה נמחקה', {undo: () => ridesSave(before)});
+};
+$('rd-edit').onclick = () => {
+  const r = RD.r; if(!r) return;
+  $('tr-h').textContent = '✏️ עריכת רכיבה'; $('tr-name-f').hidden = false; $('tr-name').value = r.name || '';
+  $('tr-t0').value = clockAt(r.t0); $('tr-t1').value = clockAt(r.t1 || r.t0);
+  $('tr-note').textContent = 'אפשר לקצר מההתחלה או מהסוף (למשל אם שכחת לעצור). המרחק והזמן מחושבים מחדש.';
+  TRIM = async () => {
+    const t0 = ל.clockToMs(r.t0, $('tr-t0').value, ל.TZ_IT), t1 = ל.clockToMs(r.t0, $('tr-t1').value, ל.TZ_IT);
+    if(t0 == null || t1 == null) return toast('שעה לא תקינה', {err: true});
+    // שדה שלא שונה: נשאר בדיוק כמו שהיה (השעה בשדה בדקות)
+    const a = $('tr-t0').value === clockAt(r.t0) ? r.t0 : t0, b = $('tr-t1').value === clockAt(r.t1 || r.t0) ? (r.t1 || r.t0) : t1 + 59e3;
+    const pts = await dayPoints(r.day), n = ל.rideEdit(r, {name: $('tr-name').value, t0: a, t1: b}, pts);
+    if(!n) return toast('צריך לפחות דקה בין ההתחלה לסיום', {err: true});
+    const before = ridesAll(); ridesSave(before.map(x => x.id === r.id ? n : x)); $('dlg-trim').close();
+    toast('✓ נשמר · ' + hms(n.sec * 1000) + ' · ' + km(n.dist) + ' ק״מ', {undo: () => ridesSave(before)});
+    rideOpen(r.id);
+  };
+  $('dlg-trim').showModal();
+};
+let TRIM = null;
+$('tr-ok').onclick = () => TRIM && TRIM();
+$('tr-cancel').onclick = () => $('dlg-trim').close();
 document.addEventListener('click', e => { const t = e.target.closest('[data-rid]'); if(t) rideOpen(t.dataset.rid); });
 const KIND_IC = {ski: '🚴', lift: '🚡', queue: '⏳', walk: '🚶', rest: '☕'}, KIND_COL = {ski: '#1565C0', lift: '#27C4F2', queue: '#E8A317', walk: '#2E9E5B', rest: '#9AA7B8'};
 function statsHtml(){
@@ -3459,7 +3497,7 @@ function wmLoop(){
       if(ev.type === 'beep' && pref('warmBeep')){ beepBurst(1, true); navigator.vibrate?.(150); }
       if(ev.type === 'say' && pref('warmVoice')) speak(ev.text);
       if(ev.type === 'soon' && pref('warmVoice')) speak(ev.text);
-      if(ev.type === 'done'){ speak('סיימנו את החימום. רכיבה מהנה!'); toast('🎉 החימום הסתיים', {ms: 4000}); clearInterval(wmT); if(NATIVE) NPhone.keepAwake({on: false}).catch(() => {}); }
+      if(ev.type === 'done'){ speak('סיום'); toast('🎉 החימום הסתיים', {ms: 4000}); clearInterval(wmT); if(NATIVE) NPhone.keepAwake({on: false}).catch(() => {}); }
     }
     if(r.events.length) wmSave();
     if(screen === 'warm' && !document.hidden) renderWarm();
@@ -3512,7 +3550,7 @@ var pfPage = null;
 const PF_TOGGLES = [['haptics', 'רטט בלחיצה ארוכה', 'רטט קצר כשמחזיקים פעילות, קובץ או תוכנית', true],
   ['askExit', 'לשאול לפני יציאה', 'כפתור "הקודם" במסך רגיל שואל "לצאת מהאפליקציה?"', true],
   ['timerSound', 'צליל בטיימר', 'כשטיימר מסתיים והאפליקציה פתוחה', true]];
-const SKI_PAGE = ['offRoute', 'warmVoice', 'warmBeep'];   // אופניים: בלי סקי פס, רכבלים וחזרה למלון
+const SKI_PAGE = ['voice', 'autoPause', 'offRoute', 'warmVoice', 'warmBeep'];   // אופניים: בלי סקי פס, רכבלים וחזרה למלון
 const SKI_NOTE = {pass: 'קובע אילו מסלולים ורכבלים מותרים בניווט ובתכנון', maxDiff: 'הניווט והסיבוב האוטומטי לא יעברו ברמה קשה יותר',
   liftClose: 'מתי הרכבלים נסגרים. לפיה מחושבת התראת החזרה', returnAlerts: 'התראה כשצריך להתחיל לחזור לרכבל 83 (לפי המיקום וסיום הרכיבה בלו״ז)',
   offRoute: 'רטט והקראה כשסוטים מתוכנית או ממסלול ניווט', track: 'בימי הטיול ההקלטה מתחילה לבד בפתיחה (06:00–19:00). עצירה ידנית תקפה עד מחר',
@@ -3610,7 +3648,7 @@ $('pf-phone').onclick = async e => {
   if(k === 'notif') try{ await NLN.requestPermissions(); toast('✓'); }catch(e){}
   if(k === 'settings') NAlarm.openSettings().catch(() => {});
   if(k === 'test') notifyNow('🚴 בדיקה', 'ככה נראית התראה', 'ski');
-  if(k === 'say') speak('שלום, זו בדיקת הקראה. רכיבה מהנה!');
+  if(k === 'say'){ if(!pref('voice')) toast('הקול כבוי (הגדרות ← רכיבה)'); speak('בדיקה'); }
 };
 $('pf-data').onclick = e => {
   const b = e.target.closest('[data-dt]'); if(!b) return;
@@ -3652,6 +3690,7 @@ async function setPref(k, v, el){
   if(k === 'shareStats' && v) Object.keys(SUM).forEach(shareDayStats);
   if(k === 'shareLoc' && !v && clActive() && CL.user) grpPut('loc', {id: CL.user.uid, uid: CL.user.uid, deleted: true});
   if(k === 'mapStyle') mapDraw();
+  if(k === 'voice' || k === 'autoPause') trackPush();
   planCache.clear(); renderPrefs();
 }
 $('scr-prefs').addEventListener('change', e => {

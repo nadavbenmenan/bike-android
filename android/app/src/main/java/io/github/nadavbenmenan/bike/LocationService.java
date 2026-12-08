@@ -64,6 +64,9 @@ public class LocationService extends Service {
     static final int NAV_ID = 7207;
     android.speech.tts.TextToSpeech tts; boolean ttsReady = false;
     final Runnable idleTick = new Runnable() { @Override public void run() { idleCheck(); h.postDelayed(this, 60_000); } };
+    // השהייה אוטומטית (בקשת נדב 8.12.2026): חצי דקה בלי תנועה ← השהייה וקול "השהייה". זזים שוב (20 מ׳ או מהירות) ← "המשך". כמו ליבה.AUTO_PAUSE
+    boolean voice = true, autoPause = true, autoPaused = false; long stillSince = 0; double[] stillAt = null;
+    final Runnable pauseTick = new Runnable() { @Override public void run() { autoPauseCheck(); h.postDelayed(this, 5_000); } };
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -72,14 +75,15 @@ public class LocationService extends Service {
         String act = intent != null ? intent.getAction() : null;
         if ("stop".equals(act)) { finish("button"); return START_NOT_STICKY; }
         if ("keep".equals(act)) { movedAt = System.currentTimeMillis(); askedAt = 0; cancelAsk(); return START_STICKY; }
-        if ("pause".equals(act) || "resume".equals(act)) { setPause("pause".equals(act), System.currentTimeMillis()); savePause(); startFg(); return START_STICKY; }
+        if ("pause".equals(act) || "resume".equals(act)) { boolean on = "pause".equals(act); setPause(on, System.currentTimeMillis()); autoPaused = false; savePause(); startFg(); word(on ? "השהייה" : "המשך"); return START_STICKY; }
         try { if (intent != null && intent.getStringExtra("cfg") != null) cfg = new JSONObject(intent.getStringExtra("cfg")); } catch (Exception ignored) { }
+        voice = cfg.optBoolean("voice", true); autoPause = cfg.optBoolean("autoPause", true);
         gpsMs = cfg.optLong("gpsMs", 2000); stillGpsMs = cfg.optLong("stillGpsMs", 10000); minM = (float) cfg.optDouble("gpsMinM", 0);
         since = cfg.optLong("since", since > 0 ? since : System.currentTimeMillis());
         loadRoute();
         // השהייה מהאפליקציה: רק אם היא חדשה ממה שכבר ידוע כאן
         if (cfg.has("pv") && cfg.optLong("pv", 0) >= pv) {
-            pv = cfg.optLong("pv", 0); pausedAt = cfg.optLong("pausedAt", 0);
+            pv = cfg.optLong("pv", 0); pausedAt = cfg.optLong("pausedAt", 0); if (pausedAt == 0) autoPaused = false;
             org.json.JSONArray a = cfg.optJSONArray("pauses"); pauses = a != null ? a : new org.json.JSONArray();
             savePause();
         }
@@ -90,6 +94,8 @@ public class LocationService extends Service {
         if (fused == null) fused = LocationServices.getFusedLocationProviderClient(this);
         request(gpsMs);
         h.removeCallbacks(idleTick); h.postDelayed(idleTick, 60_000);
+        if (stillSince == 0) stillSince = System.currentTimeMillis();
+        h.removeCallbacks(pauseTick); h.postDelayed(pauseTick, 5_000);
         return START_STICKY;
     }
 
@@ -144,14 +150,14 @@ public class LocationService extends Service {
 
     void setPause(boolean on, long now) {
         if (on && pausedAt == 0) pausedAt = now;
-        else if (!on && pausedAt != 0) { pauses.put(new org.json.JSONArray().put(pausedAt).put(now)); pausedAt = 0; movedAt = now; }
+        else if (!on && pausedAt != 0) { pauses.put(new org.json.JSONArray().put(pausedAt).put(now)); pausedAt = 0; movedAt = now; stillSince = now; stillAt = null; }
         pv = now;
     }
     void savePause() {
         try {
             File d = new File(getFilesDir(), "track"); d.mkdirs();
             try (FileOutputStream out = new FileOutputStream(new File(d, "pause.json"))) {
-                out.write(new JSONObject().put("v", pv).put("pausedAt", pausedAt).put("pauses", pauses).toString().getBytes(StandardCharsets.UTF_8));
+                out.write(new JSONObject().put("v", pv).put("pausedAt", pausedAt).put("auto", autoPaused).put("pauses", pauses).toString().getBytes(StandardCharsets.UTF_8));
             }
         } catch (Exception ignored) { }
     }
@@ -180,10 +186,10 @@ public class LocationService extends Service {
         if (bd > 60) for (int i = 0; i < route.length; i++) { double d = dist(lat, lon, route[i][0], route[i][1]); if (d < 60 && d < bd) { bd = d; best = i; } }
         long now = System.currentTimeMillis();
         boolean off = bd > 60;
-        if (!off) { rk = best; if (offAlerted) say("⚠️", "חזרת למסלול", false); offSince = 0; offAlerted = false; }
-        else { if (offSince == 0) offSince = now; else if (!offAlerted && now - offSince >= 20_000) { offAlerted = true; say("⚠️ סטית מהמסלול", Math.round(bd) + " מ׳ מהמסלול של " + routeName, true); } }
+        if (!off) { rk = best; if (offAlerted) say("⚠️", "חזרת למסלול", false, "חזרה"); offSince = 0; offAlerted = false; }
+        else { if (offSince == 0) offSince = now; else if (!offAlerted && now - offSince >= 20_000) { offAlerted = true; say("⚠️ סטית מהמסלול", Math.round(bd) + " מ׳ מהמסלול של " + routeName, true, "סטייה"); } }
         double total = cum[cum.length - 1], done = cum[rk];
-        if (!arrived && !off && total - done < 30) { arrived = true; say("🏁 הגעת", routeName, true); }
+        if (!arrived && !off && total - done < 30) { arrived = true; say("🏁 הגעת", routeName, true, "הגעת"); }
         if (now - lastNotif > 10_000) { lastNotif = now; startFg(); }
     }
     String navText() {
@@ -191,7 +197,7 @@ public class LocationService extends Service {
         double total = cum[cum.length - 1], done = cum[rk];
         return "🧭 " + routeName + " · " + Math.round(100 * done / Math.max(1, total)) + "% · עוד " + String.format(Locale.US, "%.1f", (total - done) / 1000) + " ק״מ" + (offAlerted ? " · ⚠️ מחוץ למסלול" : "");
     }
-    void say(String title, String text, boolean loud) {
+    void say(String title, String text, boolean loud, String w) {
         if (MainActivity.visible) return;
         NotificationManager nm = getSystemService(NotificationManager.class); channels(nm);
         if (loud) {
@@ -199,11 +205,7 @@ public class LocationService extends Service {
                     .setContentTitle(title).setContentText(text).setVibrate(new long[]{0, 300, 150, 300})
                     .setContentIntent(openApp()).setAutoCancel(true).build());
         } else nm.cancel(NAV_ID);
-        String spoken = title.replaceAll("[^\\p{L}\\p{N} ]", "").trim();
-        if (spoken.isEmpty()) spoken = text;
-        final String t = spoken;
-        if (tts == null) tts = new android.speech.tts.TextToSpeech(this, st -> { ttsReady = st == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) { tts.setLanguage(new Locale("he", "IL")); tts.speak(t, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "n"); } });
-        else if (ttsReady) tts.speak(t, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "n");
+        word(w);
     }
 
     void idleCheck() {
@@ -261,7 +263,30 @@ public class LocationService extends Service {
         return f.format(new Date(t));
     }
 
+    /** חצי דקה בלי תנועה (אין נקודה רחוקה מ-15 מ׳, ואין מהירות): השהייה אוטומטית */
+    void autoPauseCheck() {
+        long now = System.currentTimeMillis();
+        if (!autoPause || pausedAt != 0 || stillSince == 0 || now - stillSince < 30_000) return;
+        setPause(true, now); autoPaused = true; savePause(); startFg(); word("השהייה");
+    }
+    /** מילה אחת בקול (אם הקול דלוק בהגדרות). גם כשהאפליקציה פתוחה: ההשהייה האוטומטית קורית כאן */
+    void word(String w) {
+        if (!voice) return;
+        if (tts == null) tts = new android.speech.tts.TextToSpeech(this, st -> { ttsReady = st == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) { tts.setLanguage(new Locale("he", "IL")); tts.speak(w, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "w"); } });
+        else if (ttsReady) tts.speak(w, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "w");
+    }
+
     void onPoint(Location l) {
+        boolean good = !l.hasAccuracy() || l.getAccuracy() <= 40;
+        // תנועה לעניין ההשהייה האוטומטית: 15 מ׳ מהמקום שבו עמדתי, או מהירות מעל 1.5 מ׳/ש׳
+        if (good) {
+            boolean fast = l.hasSpeed() && l.getSpeed() > 1.5f;
+            if (stillAt == null) stillAt = new double[]{l.getLatitude(), l.getLongitude()};
+            double dm = dist(stillAt[0], stillAt[1], l.getLatitude(), l.getLongitude());
+            if (pausedAt != 0 && autoPaused && (dm > 20 || (l.hasSpeed() && l.getSpeed() > 2.5f))) {
+                setPause(false, System.currentTimeMillis()); autoPaused = false; savePause(); startFg(); word("המשך");
+            } else if (pausedAt == 0 && (dm > 15 || fast)) { stillAt = new double[]{l.getLatitude(), l.getLongitude()}; stillSince = System.currentTimeMillis(); }
+        }
         if (pausedAt != 0) return;   // מושהה: לא שומרים ולא עוקבים
         long t = l.getTime();
         try {
@@ -305,7 +330,7 @@ public class LocationService extends Service {
     @Override
     public void onDestroy() {
         running = false;
-        h.removeCallbacks(idleTick);
+        h.removeCallbacks(idleTick); h.removeCallbacks(pauseTick);
         if (tts != null) tts.shutdown();
         if (fused != null && cb != null) fused.removeLocationUpdates(cb);
         super.onDestroy();
