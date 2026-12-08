@@ -305,7 +305,7 @@ dialog.full{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-hei
 .ed-cur{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--soft);border-radius:14px;padding:8px 10px;margin-bottom:6px;font-size:13.5px}
 .ed-cur .n{flex:1;min-width:0}.ed-cur .n b{display:block;font-size:15px}
 .ed-list li.sel{background:#FFF6CC;border-radius:8px}
-.ed-list li.new{box-shadow:inset -4px 0 0 #F57C00}.ed-list li.now{box-shadow:inset -4px 0 0 #E91E63;background:#FCE4EC;border-radius:8px}
+.ed-list li.p-new{box-shadow:inset -4px 0 0 #F57C00}.ed-list li.p-now{box-shadow:inset -4px 0 0 #E91E63;background:#FCE4EC;border-radius:8px}
 .ed-list .tag{color:#fff;border-radius:6px;padding:0 6px;font-size:11px;font-weight:700}
 .ed-list .drag{cursor:grab;touch-action:none;font-size:18px;color:var(--mute);padding:4px 6px;user-select:none}
 .ed-list li.dragging{position:relative;z-index:2;background:var(--card);box-shadow:0 6px 18px rgba(0,0,0,.25);border-radius:8px}
@@ -467,10 +467,10 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="note" style="margin-top:-6px">גוררים את התמונה, מגדילים בשתי אצבעות או בפס</div>
   <div class="crop-box"><canvas id="crop-cv" width="600" height="600"></canvas></div>
   <input type="range" dir="ltr" id="crop-z" min="1" max="4" step="0.01" value="1" aria-label="הגדלה">
-  <div class="btns"><button class="btn" type="button" id="crop-cancel">ביטול</button><button class="btn primary" type="button" id="crop-ok">✓ שמירה</button></div></div></dialog>
+  <div class="btns"><button class="btn" type="button" id="crop-rot" aria-label="סיבוב ברבע">⟳ סיבוב</button><button class="btn" type="button" id="crop-cancel">ביטול</button><button class="btn primary" type="button" id="crop-ok">✓ שמירה</button></div></div></dialog>
 <dialog id="dlg-prof" aria-label="הפרופיל שלי"><div class="dlg"><h2>👤 הפרופיל שלי</h2>
   <div class="prof-top"><span id="prof-av"></span><div class="btns" style="flex-direction:column;align-items:stretch">
-    <button class="btn" type="button" id="prof-new">📷 תמונה חדשה</button><button class="btn" type="button" id="prof-crop">✂️ גזירה מחדש</button><button class="btn del" type="button" id="prof-del">🗑 הסרת התמונה</button></div></div>
+    <button class="btn" type="button" id="prof-new">📷 תמונה חדשה</button><button class="btn" type="button" id="prof-crop">✏️ עריכה וגזירה</button><button class="btn del" type="button" id="prof-del">🗑 הסרת התמונה</button></div></div>
   <div class="field"><label for="prof-name">השם שלי (מה שחברי הקבוצה רואים)</label><input id="prof-name" autocomplete="off" maxlength="40"></div>
   <div class="btns"><button class="btn" type="button" id="prof-cancel">סגירה</button><button class="btn primary" type="button" id="prof-ok">✓ שמירה</button></div></div></dialog>
 <dialog id="dlg-ride" aria-label="סיכום רכיבה"><div class="dlg"><h2 id="rd-h">🚴 רכיבה</h2><div id="rd-body"></div>
@@ -489,7 +489,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 9;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 10;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -998,7 +998,8 @@ function pickPhoto(){
 /** חלון הגזירה: גרירה, צביטה או פס. שומר תמונה של 128 פיקסלים (עולה לקבוצה) ואת המקור (נשאר בטלפון) */
 function cropPhoto(src, fresh){
   return new Promise(async res => {
-    const img = await loadImg(src), W = img.naturalWidth, H = img.naturalHeight, cv = $('crop-cv'), x = cv.getContext('2d'), dlg = $('dlg-crop');
+    let img = await loadImg(src), W = img.naturalWidth, H = img.naturalHeight;
+    const cv = $('crop-cv'), x = cv.getContext('2d'), dlg = $('dlg-crop');
     const st = fresh ? {z: 1, fx: .5, fy: .5} : Object.assign({z: 1, fx: .5, fy: .5}, storeJson(PHOTO_SRC + '-גזירה', null) || {});
     const draw = () => {
       const r = ל.cropRect(W, H, st.z, st.fx, st.fy); st.fx = (r.sx + r.s / 2) / W; st.fy = (r.sy + r.s / 2) / H;
@@ -1030,6 +1031,13 @@ function cropPhoto(src, fresh){
       }
       res(!!ok);
     };
+    // סיבוב ברבע עם כיוון השעון (8.12.2026): נשמר במקור, כדי שגם עריכה הבאה תתחיל ממנו
+    $('crop-rot').onclick = async () => {
+      const c = document.createElement('canvas'); c.width = H; c.height = W; const g = c.getContext('2d');
+      g.translate(H, 0); g.rotate(Math.PI / 2); g.drawImage(img, 0, 0);
+      src = c.toDataURL('image/jpeg', .9); img = await loadImg(src); [W, H] = [img.naturalWidth, img.naturalHeight];
+      [st.fx, st.fy] = [1 - st.fy, st.fx]; draw();
+    };
     $('crop-ok').onclick = () => done(true); $('crop-cancel').onclick = () => done(false); dlg.oncancel = () => done(false);
     dlg.showModal(); draw();
   });
@@ -1037,19 +1045,22 @@ function cropPhoto(src, fresh){
 /** הפרופיל שלי: תמונה ושם במקום אחד (הגדרות) */
 function profRender(){
   $('prof-av').innerHTML = avatar({uid: 'me', me: true, name: clMyName()});
-  $('prof-crop').hidden = !store(PHOTO_SRC) || !myPhoto(); $('prof-del').hidden = !myPhoto();
+  $('prof-crop').hidden = !myPhoto(); $('prof-del').hidden = !myPhoto();
   $('prof-new').textContent = myPhoto() ? '📷 החלפת תמונה' : '📷 הוספת תמונה';
 }
 function openProfile(){
   $('prof-name').value = D.config.userName || ''; profRender(); $('dlg-prof').showModal();
 }
 $('prof-new').onclick = async () => { await pickPhoto(); profRender(); };
-$('prof-crop').onclick = async () => { await cropPhoto(store(PHOTO_SRC), false); profRender(); };
+/** עריכת התמונה הקיימת (בקשת נדב 8.12.2026): מהמקור שנשמר, ואם אין מקור (תמונה ישנה או משחזור) מהתמונה עצמה */
+const editPhoto = () => store(PHOTO_SRC) ? cropPhoto(store(PHOTO_SRC), false) : cropPhoto(myPhoto(), true);
+$('prof-crop').onclick = async () => { await editPhoto(); profRender(); };
+$('prof-av').onclick = async () => { if(myPhoto()){ await editPhoto(); profRender(); } };
 $('prof-del').onclick = () => { store(PHOTO_KEY, null); store(PHOTO_SRC, null); profileSync(); renderAll(); mapDraw(); profRender(); };
 $('prof-cancel').onclick = () => $('dlg-prof').close();
 $('prof-ok').onclick = () => { const n = $('prof-name').value.trim(); if(n) setMyName(n); $('dlg-prof').close(); renderAll(); toast('✓ הפרופיל נשמר'); };
 async function photoMenu(){
-  sheet('📷 התמונה שלי', [['📷 בחירת תמונה', pickPhoto], myPhoto() && store(PHOTO_SRC) && ['✂️ גזירה מחדש', () => cropPhoto(store(PHOTO_SRC), false)], myPhoto() && ['🗑 הסרת התמונה', () => { store(PHOTO_KEY, null); store(PHOTO_SRC, null); profileSync(); renderAll(); mapDraw(); }]],
+  sheet('📷 התמונה שלי', [['📷 בחירת תמונה', pickPhoto], myPhoto() && ['✏️ עריכה וגזירה', editPhoto], myPhoto() && ['🗑 הסרת התמונה', () => { store(PHOTO_KEY, null); store(PHOTO_SRC, null); profileSync(); renderAll(); mapDraw(); }]],
     'תמונת פנים ברורה. החברים רואים אותך איתה במפה ובקבוצה');
 }
 /** הפרופיל שלי בקבוצה (שם ותמונה): מעדכנים רק כשמשהו השתנה */
@@ -2085,10 +2096,10 @@ function drawMap(v, o){
     }
   }
   if(slopeLbl) slopeLbl();
-  // נקודות מ-OSM (אופניים): ברזיות מזום 15, השאר (אם הופעלו בהגדרות) מזום 13.5
-  { const ks = ל.poiKinds(D.config), ic = {water: '💧', rental: '🚲', repair: '🔧', shop: '🛠'};
+  // נקודות מ-OSM (אופניים): ברזיות ושירותים ציבוריים (8.12.2026) מזום 15, השאר (אם הופעלו בהגדרות) מזום 13.5
+  { const ks = ל.poiKinds(D.config), ic = {water: '💧', wc: '🚻', rental: '🚲', repair: '🔧', shop: '🛠'};
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    for(const p of MAP.pois) if(ks.has(p.k) && v.z >= (p.k === 'water' ? 15 : 13.5)){
+    for(const p of MAP.pois) if(ks.has(p.k) && v.z >= (p.k === 'water' || p.k === 'wc' ? 15 : 13.5)){
       const q = toScr(v, PJ(p.lat, p.lon)); if(q[0] < -20 || q[1] < -20 || q[0] > v.W + 20 || q[1] > v.H + 20) continue;
       c.beginPath(); c.arc(q[0], q[1], 10, 0, 7); c.fillStyle = 'rgba(255,255,255,.92)'; c.fill(); c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,.18)'; c.stroke();
       c.font = '12px system-ui'; c.fillStyle = '#000'; c.fillText(ic[p.k], q[0], q[1] + 1);
@@ -3162,8 +3173,8 @@ function peRender(){
     const y = G.el(it), leg = c.legs[i], pr = bad.get(i);
     const used = leg ? leg.edges.reduce((t, k) => t + G.edges[k].len, 0) : 0;
     const lk = (used ? `<span class="lk">${bdi(km(used) + ' ק״מ')}${String(it).includes('~') ? ' · קטע מהקו' : ''}${leg?.link?.length ? ` · 🔗 חיבור ${bdi(Math.round(leg.link.reduce((t, k) => t + G.edges[k].len, 0)) + ' מ׳')}` : ''}</span>` : '');
-    const st = mk.now.has(i) ? 'now' : mk.isNew[i] ? 'new' : '';
-    return `<li class="${pr ? 'bad ' : ''}${st}${i === PE.sel ? ' sel' : ''}" data-pi="${i}"><span class="drag" aria-label="גרירה לשינוי הסדר">☰</span><span>${i + 1}.</span><span class="n">${esc(y ? ל.elName(y) : it)}${st === 'now' ? ' <small class="tag" style="background:' + PE_NOW + '">עכשיו</small>' : st === 'new' ? ' <small class="tag" style="background:' + PE_NEW + '">חדש</small>' : ''}${lk}${pr ? `<br><small style="color:var(--bad)">${esc(pr.text)}</small>` : ''}</span>
+    const st = mk.now.has(i) ? 'now' : mk.isNew[i] ? 'new' : '';   // במחלקה: p-now / p-new (.now תפוס: כרטיס "עכשיו" עם תמונה)
+    return `<li class="${pr ? 'bad ' : ''}${st ? 'p-' + st : ''}${i === PE.sel ? ' sel' : ''}" data-pi="${i}"><span class="drag" aria-label="גרירה לשינוי הסדר">☰</span><span>${i + 1}.</span><span class="n">${esc(y ? ל.elName(y) : it)}${st === 'now' ? ' <small class="tag" style="background:' + PE_NOW + '">עכשיו</small>' : st === 'new' ? ' <small class="tag" style="background:' + PE_NEW + '">חדש</small>' : ''}${lk}${pr ? `<br><small style="color:var(--bad)">${esc(pr.text)}</small>` : ''}</span>
     <button type="button" data-pe="ins:${i}" aria-label="הוספה אחרי השלב הזה">➕</button><button type="button" data-pe="del:${i}" aria-label="הסרה">✕</button></li>` + (PE.at === i + 1 ? slot : ''); }).join('');
   // כל הפעולות (כמו "הקודם"): ✕ = חזרה למצב שלפני הפעולה
   $('pe-histw').hidden = !PE.hist.length; $('pe-hn').textContent = PE.hist.length;
@@ -3486,7 +3497,7 @@ function pfShow(){
   if(!cur) pfPage = null;
   $('pf-menu').hidden = !!pfPage; $('pf-back').hidden = !pfPage; $('pf-home').hidden = !!pfPage;
   $('pf-h').textContent = cur ? cur[1] + ' ' + cur[2] : '⚙️ הגדרות';
-  if(!pfPage) $('pf-menu').innerHTML = `<button type="button" class="pf-prof" data-prof="1">${avatar({uid: 'me', me: true, name: clMyName()})}<span style="flex:1"><b>${esc((D.config.userName || '').trim() || 'עוד אין שם')}</b><span class="muted">${myPhoto() ? 'התמונה והשם שהחברים רואים' : 'הוספת תמונה ושם'} · ✏️ עריכה</span></span></button>` + pages.map(([k, i, t, x]) => `<button type="button" class="more-row${k === 'about' && updAvail() ? ' upd' : ''}" data-pg="${k}"><span class="i">${i}</span><span class="b"><span class="t">${t}</span><span class="s">${esc(x)}</span></span><span class="side">‹</span></button>`).join('');
+  if(!pfPage) $('pf-menu').innerHTML = `<button type="button" class="pf-prof" data-prof="1">${avatar({uid: 'me', me: true, name: clMyName()})}<span style="flex:1"><b>${esc((D.config.userName || '').trim() || 'עוד אין שם')}</b><span class="muted">${myPhoto() ? 'התמונה שלך במפה' : 'הוספת תמונה ושם'} · ✏️ עריכה</span></span></button>` + pages.map(([k, i, t, x]) => `<button type="button" class="more-row${k === 'about' && updAvail() ? ' upd' : ''}" data-pg="${k}"><span class="i">${i}</span><span class="b"><span class="t">${t}</span><span class="s">${esc(x)}</span></span><span class="side">‹</span></button>`).join('');
   document.querySelectorAll('#scr-prefs .pf-pg').forEach(el => el.hidden = el.dataset.pg !== pfPage);
 }
 function pfGo(k){ pfPage = k; scrollTo(0, 0); renderPrefs(); }
@@ -3515,7 +3526,7 @@ function renderPrefs(){
   const PL = PLACES.filter(p => !p.deleted);
   $('pf-places').innerHTML = `<h2>📍 המקומות שלי</h2>${PL.length ? PL.map(p => `<div class="pl-row"><span class="i">${p.icon}</span><span class="t">${esc(p.name)}</span><button class="btn" type="button" data-plgo="${p.id}" aria-label="במפה">🗺️</button><button class="btn" type="button" data-pled="${p.id}" aria-label="עריכה">✏️</button></div>`).join('') : '<div class="note">עוד אין מקומות. הבית מופיע במפה ובו מתחילה המפה.</div>'}
     <div class="btns"><button class="btn primary" type="button" id="pl-search">🔎 הוספה לפי כתובת</button></div><div class="note">או לחיצה ארוכה על המפה ← 📌 שמירת מקום. נשמר רק בטלפון.</div>`;
-  $('pf-pois').innerHTML = '<h2 style="margin:4px 0 8px">נקודות במפה</h2>' + ['poiWater', 'poiRental', 'poiRepair', 'poiShop'].map(prefRow).join('');
+  $('pf-pois').innerHTML = '<h2 style="margin:4px 0 8px">נקודות במפה</h2>' + ['poiWater', 'poiWc', 'poiRental', 'poiRepair', 'poiShop'].map(prefRow).join('');
   $('pf-mapstyle').innerHTML = prefRow('mapStyle');
   // סוללה ורשת
   const n = groupSize(), pp = ל.powerPlan(D.config, Math.max(2, n), 0), P = ל.POWER[pref('power')] || ל.POWER.normal;

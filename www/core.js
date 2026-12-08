@@ -1874,6 +1874,7 @@ const SKI_PREFS = [
   {k: 'warmBeep', label: 'צפצוף במעבר תרגיל', type: 'toggle', def: true},
   // אופניים: נקודות במפה. ברזיות מוצגות, השאר רק אם מפעילים (בקשת נדב 7.12.2026: מסך נקי)
   {k: 'poiWater', label: '💧 ברזיות', type: 'toggle', def: true},
+  {k: 'poiWc', label: '🚻 שירותים ציבוריים', type: 'toggle', def: true},   // בקשת נדב 8.12.2026
   {k: 'poiRental', label: '🚲 תחנות השכרה (תל-אופן ועוד)', type: 'toggle', def: false},
   {k: 'poiRepair', label: '🔧 עמדות תיקון', type: 'toggle', def: false},
   {k: 'poiShop', label: '🛠 חנויות אופניים', type: 'toggle', def: false},
@@ -2039,7 +2040,7 @@ function geocodeParse(j) {
 }
 /** איזה סוגי נקודות להציג לפי ההגדרות */
 function poiKinds(config) {
-  return new Set([['water', 'poiWater'], ['rental', 'poiRental'], ['repair', 'poiRepair'], ['shop', 'poiShop']].filter(([, k]) => skiPref(config, k)).map(([x]) => x));
+  return new Set([['water', 'poiWater'], ['wc', 'poiWc'], ['rental', 'poiRental'], ['repair', 'poiRepair'], ['shop', 'poiShop']].filter(([, k]) => skiPref(config, k)).map(([x]) => x));
 }
 /** סיכום רכיבה בקטעים (בקשת נדב 7.12.2026). mode: {km: 5} קטע כל 5 ק״מ (האחרון חלקי), או {parts: 4 | 2} רבעים/חצאים של זמן הרכיבה.
  *  לכל קטע: d מטרים, ms זמן כולל, move זמן בתנועה, avg קמ״ש (בתנועה), max קמ״ש (חלון של 8 שניות), up עלייה במטרים */
