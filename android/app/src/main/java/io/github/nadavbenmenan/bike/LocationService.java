@@ -60,7 +60,7 @@ public class LocationService extends Service {
     final android.os.Handler h = new android.os.Handler(Looper.getMainLooper());
     // ניווט
     long pausedAt = 0, pv = 0; org.json.JSONArray pauses = new org.json.JSONArray();
-    double[][] route = null; double[] cum = null; String routeName = ""; int rk = 0; long offSince = 0; boolean offAlerted = false, arrived = false; long lastNotif = 0;
+    double[][] route = null; double[] cum = null; String routeName = ""; int rk = 0; long offSince = 0; boolean offAlerted = false, arrived = false, joined = false; long lastNotif = 0;
     static final int NAV_ID = 7207;
     android.speech.tts.TextToSpeech tts; boolean ttsReady = false;
     final Runnable idleTick = new Runnable() { @Override public void run() { idleCheck(); h.postDelayed(this, 60_000); } };
@@ -174,7 +174,7 @@ public class LocationService extends Service {
         routeAt = cfg.optLong("routeAt", 0);
         route = new double[a.length()][]; cum = new double[a.length()];
         for (int i = 0; i < a.length(); i++) { org.json.JSONArray q = a.optJSONArray(i); route[i] = new double[]{q.optDouble(0), q.optDouble(1)}; cum[i] = i == 0 ? 0 : cum[i - 1] + dist(route[i - 1][0], route[i - 1][1], route[i][0], route[i][1]); }
-        routeName = nm; rk = cfg.optInt("routeK", 0); offSince = 0; offAlerted = false; arrived = false;
+        routeName = nm; rk = cfg.optInt("routeK", 0); offSince = 0; offAlerted = false; arrived = false; joined = rk > 0;   // בדרך להתחלה: לא "סטייה" (9.12.2026)
     }
     long routeAt = 0;
     /** נקודה חדשה: איפה אני על המסלול (מחפשים קדימה, ואם רחוק מכל ההמשך: בכל המסלול) */
@@ -186,7 +186,9 @@ public class LocationService extends Service {
         if (bd > 60) for (int i = 0; i < route.length; i++) { double d = dist(lat, lon, route[i][0], route[i][1]); if (d < 60 && d < bd) { bd = d; best = i; } }
         long now = System.currentTimeMillis();
         boolean off = bd > 60;
-        if (!off) { rk = best; if (offAlerted) say("⚠️", "חזרת למסלול", false, "חזרה"); offSince = 0; offAlerted = false; }
+        if (!off) joined = true;
+        if (off && !joined) { offSince = 0; }
+        else if (!off) { rk = best; if (offAlerted) say("⚠️", "חזרת למסלול", false, "חזרה"); offSince = 0; offAlerted = false; }
         else { if (offSince == 0) offSince = now; else if (!offAlerted && now - offSince >= 20_000) { offAlerted = true; say("⚠️ סטית מהמסלול", Math.round(bd) + " מ׳ מהמסלול של " + routeName, true, "סטייה"); } }
         double total = cum[cum.length - 1], done = cum[rk];
         if (!arrived && !off && total - done < 30) { arrived = true; say("🏁 הגעת", routeName, true, "הגעת"); }
@@ -195,6 +197,7 @@ public class LocationService extends Service {
     String navText() {
         if (route == null) return "המיקום נשאר בטלפון";
         double total = cum[cum.length - 1], done = cum[rk];
+        if (!joined) return "🧭 " + routeName + " · בדרך לתחילת המסלול";
         return "🧭 " + routeName + " · " + Math.round(100 * done / Math.max(1, total)) + "% · עוד " + String.format(Locale.US, "%.1f", (total - done) / 1000) + " ק״מ" + (offAlerted ? " · ⚠️ מחוץ למסלול" : "");
     }
     void say(String title, String text, boolean loud, String w) {

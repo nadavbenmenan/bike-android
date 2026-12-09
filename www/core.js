@@ -1356,7 +1356,10 @@ function navUpdate(G, compiled, st, pos, now, o) {
   if (off) best = Object.assign(nearOnLine(G.edges[eids[st.k]].g, pos.lat, pos.lon), {k: st.k});   // בסטייה לא מתקדמים
   else if (best.k > st.k) for (let k = st.k; k < best.k; k++) { if (!st.done.includes(eids[k])) st.done.push(eids[k]); (st.doneK = st.doneK ? [...st.doneK] : []).includes(k) || st.doneK.push(k); }
   st.k = best.k;
-  if (off) { if (st.off == null) st.off = now; else if (now - st.off >= o.offSec * SEC && !st.offAlerted) { st.offAlerted = true; events.push({type: 'off', d: best.d}); } }
+  // בדרך להתחלה (תיקון 9.12.2026): עד שמגיעים למסלול בפעם הראשונה זו לא סטייה, אלא "לתחילת המסלול"
+  if (!off && !st.joined) { st.joined = true; events.push({type: 'joined'}); }
+  if (off && !st.joined) { st.off = null; }
+  else if (off) { if (st.off == null) st.off = now; else if (now - st.off >= o.offSec * SEC && !st.offAlerted) { st.offAlerted = true; events.push({type: 'off', d: best.d}); } }
   else { if (st.offAlerted) events.push({type: 'back'}); st.off = null; st.offAlerted = false; }
   const e = G.edges[eids[st.k]], total = eids.reduce((s, i) => s + G.edges[i].len, 0);
   // ההתקדמות לא יורדת בגלל רעש GPS (רק בסטייה אמיתית היא נעצרת)
@@ -1367,7 +1370,7 @@ function navUpdate(G, compiled, st, pos, now, o) {
   const stp = steps(G, eids);
   const si = stp.findIndex(s => s.edges.includes(eids[st.k]));
   return {st, events, view: {cur: stp[si], next: stp[si + 1] || null, stepIdx: si, steps: stp.length, k: st.k, along: off ? 0 : best.along,
-    progress: total ? clamp(doneLen / total, 0, 1) : 0, doneLen, total, etaSec: restSec, off, offBy: best.d}};
+    progress: total ? clamp(doneLen / total, 0, 1) : 0, doneLen, total, etaSec: restSec, off, offBy: best.d, approach: off && !st.joined}};
 }
 /** מתי צריך להתחיל לחזור: לפי "סיום רכיבה" בלו"ז ושעת סגירת הרכבלים (ברירת מחדל 16:30).
     מחזיר {deadline, leaveBy, level: 'ok'|'soon'|'now'|'late', last (יום אחרון)} */
@@ -2062,6 +2065,33 @@ function weatherParse(j) {
   const now = c ? {t: Math.round(c.temperature_2m), code: c.weather_code, icon: cw[0], text: cw[1], wind: Math.round(c.wind_speed_10m)} : null;
   return {days, now};
 }
+/* --- מזג האוויר של היום בריבוע קטן במפה (בקשת נדב 9.12.2026). מיקום: גבעתיים, ואפשר לשנות בהגדרות.
+   שרב כבד או גשם: הריבוע אדום (לא בוהק). אחרי תחילת רכיבה/ניווט הוא נעלם --- */
+const WX_PLACES = [['גבעתיים', 32.0722, 34.8125], ['תל אביב', 32.0853, 34.7818], ['רמת גן', 32.0684, 34.8248], ['בני ברק', 32.0807, 34.8338],
+  ['פתח תקווה', 32.0840, 34.8878], ['חולון', 32.0158, 34.7874], ['בת ים', 32.0171, 34.7454], ['רמת השרון', 32.1461, 34.8394], ['הרצליה', 32.1663, 34.8436], ['ראשון לציון', 31.9730, 34.7925]];
+const WX_HOME = {name: 'גבעתיים', lat: 32.0722, lon: 34.8125};
+/** המקום למזג האוויר מההגדרות (config.wxPlace), ברירת מחדל גבעתיים */
+function wxPlace(config) { const p = config && config.wxPlace; return p && isFinite(p.lat) && isFinite(p.lon) && p.name ? p : WX_HOME; }
+function bikeWeatherUrl(at) {
+  return 'https://api.open-meteo.com/v1/forecast?latitude=' + (+at.lat).toFixed(4) + '&longitude=' + (+at.lon).toFixed(4) +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max' +
+    '&current=temperature_2m,weather_code&timezone=Asia%2FJerusalem&forecast_days=1';
+}
+const RAIN_CODES = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99];
+/** היום: טמפרטורה עכשיו, טווח, גשם. alert: 'heat' (שרב כבד: 35° ומעלה, או מורגש 38°), 'rain' (גשם צפוי), או null */
+function bikeWeatherParse(j) {
+  const d = j && j.daily; if (!d || !d.time || !d.time.length) return null;
+  const n = (k) => d[k] && d[k][0] != null ? +d[k][0] : null;
+  const code = n('weather_code'), w = WMO[code] || ['🌡️', ''];
+  const tmax = Math.round(n('temperature_2m_max')), tmin = Math.round(n('temperature_2m_min')), feel = n('apparent_temperature_max');
+  const mm = n('precipitation_sum') || 0, prob = n('precipitation_probability_max');
+  const c = j.current, cw = c ? WMO[c.weather_code] || w : w;
+  const heat = tmax >= 35 || (feel != null && feel >= 38);
+  const rain = mm >= 1 || (prob != null && prob >= 60) || (RAIN_CODES.includes(code) && (prob == null || prob >= 40));
+  const alert = heat ? 'heat' : rain ? 'rain' : null;
+  return {date: d.time[0], icon: heat ? '🥵' : cw[0], text: heat ? 'שרב כבד' : rain ? (code >= 95 ? 'סופת רעמים' : 'גשם') : cw[1], t: c ? Math.round(c.temperature_2m) : tmax,
+    tmin, tmax, mm: Math.round(mm * 10) / 10, prob, wind: Math.round(n('wind_speed_10m_max') || 0), alert};
+}
 /** האם לבקש שוב: אחרי 3 שעות, או כשאין נתונים */
 function weatherStale(saved, now) { return !saved || !saved.at || now - saved.at > 3 * HOUR; }
 
@@ -2110,6 +2140,10 @@ const SKI_PREFS = [
   {k: 'shareStats', label: 'שיתוף נתוני רכיבה עם הקבוצה', type: 'toggle', def: true},
   // קול (בקשת נדב 8.12.2026): אפשר לכבות הכול, ומה שנאמר הוא מילה אחת
   {k: 'voice', label: '🔊 קול: מילה אחת (התחלה, השהייה, המשך, סיום, סטייה). כבוי = שקט לגמרי. המוזיקה רק מונמכת לרגע', type: 'toggle', def: true},
+  // עוצמה, סוג קול וגובה (בקשת נדב 9.12.2026). עוצמה: 10 שלבים, מלחישה עד חזק
+  {k: 'voiceVol', label: '🔉 עוצמת הקול', type: 'range', def: 7, min: 1, max: 10},
+  {k: 'voicePitch', label: 'גובה הקול', type: 'choice', def: '1', options: [['0.8', 'נמוך'], ['1', 'רגיל'], ['1.2', 'גבוה']]},
+  {k: 'voicePick', label: 'סוג הקול', type: 'voice', def: ''},
   {k: 'autoPause', label: '⏸ השהייה אוטומטית אחרי חצי דקה בלי תנועה (וממשיך לבד כשזזים)', type: 'toggle', def: true},
   {k: 'warmVoice', label: 'הקראת התרגיל הבא בחימום', type: 'toggle', def: true},
   {k: 'warmBeep', label: 'צפצוף במעבר תרגיל', type: 'toggle', def: true},
@@ -2120,6 +2154,8 @@ const SKI_PREFS = [
   {k: 'layRoad', label: '〰️ רחובות (קו אפור)', type: 'toggle', def: true},
   {k: 'layArrows', label: '➤ חיצי כיוון (חד-סטרי)', type: 'toggle', def: true},
   {k: 'layPlaces', label: '📌 המקומות שלי', type: 'toggle', def: true},
+  {k: 'layTimes', label: '⏱️ זמני המקטעים שלי (על קטעים שרכבתי)', type: 'toggle', def: true},   // בקשת נדב 9.12.2026
+  {k: 'layWx', label: '🌤️ מזג האוויר (ריבוע קטן למעלה)', type: 'toggle', def: true},
   {k: 'poiFood', label: '🍴 מקומות אוכל', type: 'toggle', def: false},
   {k: 'poiWater', label: '💧 ברזיות', type: 'toggle', def: true},
   {k: 'poiWc', label: '🚻 שירותים ציבוריים', type: 'toggle', def: true},   // בקשת נדב 8.12.2026
@@ -2128,6 +2164,8 @@ const SKI_PREFS = [
   {k: 'poiShop', label: '🛠 חנויות אופניים', type: 'toggle', def: false},
   {k: 'mapStyle', label: 'סגנון המפה', type: 'choice', def: 'street', options: [['street', 'רחובות'], ['topo', 'טופוגרפית'], ['sat', 'לוויין'], ['plain', 'שטח בלבד']]},
 ];
+/** עוצמה לפי שלב 1–10: עקומה, כך ש-1 הוא ממש לחישה (3%) ו-10 מלא. אותה נוסחה כמו Speech.volume בטלפון */
+const voiceVolume = step => Math.pow(clamp(Math.round(+step || 7), 1, 10) / 10, 1.6);
 function skiPref(config, k) { if (k === 'mapStyle') return mapStyle(config); const p = SKI_PREFS.find(x => x.k === k); return config && config[k] != null ? config[k] : p ? p.def : undefined; }
 /** רמות עדכון (סוללה). GPS: כל כמה זמן דוגמים ומאיזה מרחק. share: מינימום שניות בין שליחות לחברים (בתנועה/בעמידה).
     בעמידה ממושכת (מעל 3 דקות, למשל בצהריים) ה-GPS מאט לבד. בחיסכון: מהירות שיא פחות מדויקת, וזיהוי רכבלים איטי יותר */
@@ -2282,6 +2320,8 @@ function geocodeUrl(q) {
   return 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=he&countrycodes=il&bounded=1&viewbox='
     + [w, n, e, s].join(',') + '&q=' + encodeURIComponent(String(q || '').trim());
 }
+/** חיפוש עיר למזג האוויר: בכל הארץ (לא רק גוש דן) */
+function wxPlaceUrl(q) { return 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=he&countrycodes=il&q=' + encodeURIComponent(String(q || '').trim()); }
 function geocodeParse(j) {
   return (Array.isArray(j) ? j : []).filter(r => r && isFinite(+r.lat) && isFinite(+r.lon)).map(r => ({
     name: String(r.display_name || '').split(',').slice(0, 3).join(',').trim(), lat: +(+r.lat).toFixed(6), lon: +(+r.lon).toFixed(6)}));
@@ -2326,6 +2366,14 @@ function routeDirKnown(G, eids) {
 /** שכבה במפה לפי סוג הקו (הגדרות "מה מוצג במפה"). מה שאין לו מתג: תמיד מוצג */
 const LAYER_OF = {bike: 'layBike', free: 'layFree', road: 'layRoad'};
 function elLayerOn(config, x) { const k = LAYER_OF[x.d]; return !k || skiPref(config, k) !== false; }
+/** כל מה שאפשר להסתיר במפה (בקשת נדב 9.12.2026: "להוריד הכל כמעט"), לחלון השכבות ולכפתור "להסתיר הכל" */
+const MAP_LAYERS = ['layBike', 'layFree', 'layRoad', 'layArrows', 'layPlaces', 'layTimes', 'layWx', 'poiFood', 'poiWater', 'poiWc', 'poiRental', 'poiRepair', 'poiShop'];
+/** ערכה מוכנה: all = הכל כבוי, bike = רק שבילי אופניים, def = ברירת המחדל */
+function layerPreset(kind) {
+  const out = {};
+  for (const k of MAP_LAYERS) out[k] = kind === 'def' ? SKI_PREFS.find(x => x.k === k).def : kind === 'bike' ? k === 'layBike' || k === 'layFree' : false;
+  return out;
+}
 /** איזה סוגי נקודות להציג לפי ההגדרות */
 function poiKinds(config) {
   return new Set([['food', 'poiFood'], ['water', 'poiWater'], ['wc', 'poiWc'], ['rental', 'poiRental'], ['repair', 'poiRepair'], ['shop', 'poiShop']].filter(([, k]) => skiPref(config, k)).map(([x]) => x));
@@ -2334,6 +2382,86 @@ function poiKinds(config) {
  *  לכל קטע: d מטרים, ms זמן כולל, move זמן בתנועה, avg קמ״ש (בתנועה), max קמ״ש (חלון של 8 שניות), up עלייה במטרים */
 /* --- השהייה באימון (7.12.2026): pauses = [[מ, עד], ...], pausedAt = מתי הושהה עכשיו (או 0) --- */
 const pauseList = (pauses, pausedAt, now) => [...(pauses || []), ...(pausedAt ? [[pausedAt, now ?? Infinity]] : [])];
+/* --- זמני מקטעים (בקשת נדב 9.12.2026): המערכת יודעת כמה זמן לוקח לי כל מקטע (קשת בגרף, מצומת לצומת), שומרת ברכיבה,
+   מציגה במפה ובהיסטוריה, ומחשבת ממנה כמה זמן תיקח תוכנית: מקטע שרכבתי = הממוצע שלי, מקטע חדש = הזמן הרגיל × הקצב האישי שלי --- */
+const SEG = {maxD: 22, minLen: 40, cover: 0.7, gap: 3, minKmh: 3, maxKmh: 55};
+/** מפתח יציב למקטע: שתי הקצוות (5 ספרות, כמטר), בלי כיוון. לא תלוי במספור הפנימי של הגרף */
+function segKey(e) { const f = p => p[0].toFixed(5) + ',' + p[1].toFixed(5), x = f(e.g[0]), y = f(e.g[e.g.length - 1]); return x < y ? x + '|' + y : y + '|' + x; }
+/** אינדקס מפתח ← קשת (רק בכיוון הראשי) */
+function segIndex(G) {
+  if (G._segIdx) return G._segIdx;
+  const m = new Map();
+  for (const e of G.edges) if (e.kind === 'piste' && !e.rev && !e.dead) m.set(segKey(e), e.id);
+  return (G._segIdx = m);
+}
+/** זמני המקטעים ברכיבה: [[מפתח, שניות, אורך]] לפי הסדר. מקטע נספר רק כשעברתי בו לפחות 70% מהאורך,
+    והזמן מוגדל לאורך המלא לפי הקצב באותו מקטע. בלי זמן ההשהיות, ובלי מקטעים מהירים/איטיים מדי (רעש GPS, הליכה) */
+function rideSegTimes(G, points, pauses) {
+  pauses = pauses || [];
+  const P = cleanTrack(points).filter(p => (p.acc == null || p.acc <= 25) && !pauses.some(([a, b]) => p.t > a && p.t < b));
+  const out = [];
+  let run = null, miss = 0;
+  const close = () => {
+    if (run && run.pts >= 2) {
+      const e = G.edges[run.e], cov = run.hi - run.lo;
+      if (e.len >= SEG.minLen && cov >= SEG.cover * e.len) {
+        const ms = run.t1 - run.t0 - pauses.reduce((s, [a, b]) => s + Math.max(0, Math.min(b, run.t1) - Math.max(a, run.t0)), 0);
+        const sec = ms / 1000 * e.len / Math.max(1, cov), kmh = e.len / Math.max(1, sec) * 3.6;
+        if (sec > 0 && kmh >= SEG.minKmh && kmh <= SEG.maxKmh) out.push([segKey(e), Math.round(sec), Math.round(e.len)]);
+      }
+    }
+    run = null; miss = 0;
+  };
+  for (const p of P) {
+    const r = nearestEdge(G, p.lat, p.lon, ['piste'], null, SEG.maxD);
+    const id = r ? (G.edges[r.edge].rev ? null : r.edge) : null;
+    if (id != null && run && run.e === id) { run.lo = Math.min(run.lo, r.along); run.hi = Math.max(run.hi, r.along); run.t1 = p.t; run.pts++; miss = 0; continue; }
+    if (id == null && run && ++miss <= SEG.gap) continue;
+    close();
+    if (id != null) run = {e: id, lo: r.along, hi: r.along, t0: p.t, t1: p.t, pts: 1};
+  }
+  close();
+  // אותו מקטע פעמיים ברצף (קפיצת GPS לקו שכן ובחזרה): מאחדים
+  return out;
+}
+/** סיכום לכל מקטע מכל הרכיבות: {n, avg, best, last, len}. ממוצע של כל הפעמים */
+function segStats(rides) {
+  const m = new Map();
+  for (const r of (rides || []).slice().sort((a, b) => a.t0 - b.t0)) for (const [k, sec, len] of r.segs || []) {
+    const x = m.get(k) || {n: 0, sum: 0, best: Infinity, last: 0, len};
+    x.n++; x.sum += sec; x.best = Math.min(x.best, sec); x.last = sec; x.len = len; m.set(k, x);
+  }
+  for (const x of m.values()) x.avg = Math.round(x.sum / x.n);
+  return m;
+}
+/** הקצב האישי: כמה מהר אני ביחס לזמן הרגיל של הגרף, לפי כל המקטעים שרכבתי (1 = כמו הרגיל, 0.8 = מהיר ב-20%). בלי נתונים: 1 */
+function segPace(G, stats) {
+  const idx = segIndex(G); let mine = 0, base = 0;
+  for (const [k, x] of stats) { const id = idx.get(k); if (id == null) continue; mine += x.avg; base += G.edges[id].sec; }
+  return base > 120 ? clamp(mine / base, 0.4, 2.5) : 1;
+}
+/** כמה זמן תיקח רשימת קשתות לפי הזמנים שלי. {sec, known: חלק מהאורך עם זמן שלי, pace} */
+function segEstimate(G, eids, stats, o) {
+  const pace = segPace(G, stats);
+  let sec = 0, known = 0, len = 0;
+  for (const i of eids || []) {
+    const e = G.edges[i]; len += e.len;
+    const x = e.kind === 'piste' ? stats.get(segKey(e)) : null;
+    if (x) { sec += x.avg; known += e.len; } else sec += edgeCost(G, e, o) * (e.kind === 'piste' ? pace : 1);
+  }
+  return {sec: Math.round(sec), known: len ? known / len : 0, pace};
+}
+/** שורות לסיכום רכיבה: מקטעים רצופים באותו שביל/רחוב מתאחדים לשורה אחת. לכל שורה: שם, אורך, הזמן הפעם, והממוצע שלי (מכל הרכיבות) */
+function segRows(G, segs, stats) {
+  const idx = segIndex(G), rows = [];
+  for (const [k, sec, len] of segs || []) {
+    const id = idx.get(k), e = id != null ? G.edges[id] : null, x = e && e.el ? G.el(e.el) : null, name = x ? elName(x) : 'קטע';
+    const st = stats && stats.get(k), last = rows[rows.length - 1];
+    if (last && last.name === name) { last.sec += sec; last.len += len; last.avg += st ? st.avg : sec; last.n = Math.min(last.n, st ? st.n : 1); last.keys.push(k); }
+    else rows.push({name, el: e ? e.el : null, sec, len, avg: st ? st.avg : sec, n: st ? st.n : 1, keys: [k]});
+  }
+  return rows;
+}
 /** כמה זמן היה מושהה עד t */
 function pausedBefore(pauses, t) { return (pauses || []).reduce((s, [a, b]) => s + Math.max(0, Math.min(b, t) - a), 0); }
 /** זמן האימון בפועל (בלי השהיות), ms */
@@ -2410,7 +2538,7 @@ return {
   pointKmh, pointAt, replayAt, daySeries, timeSplit, SPEED_BANDS, speedColor, speedLines, sumStats, compareDays, shareStats, coverage, gpx, packTrack, unpackTrack, liveStatus,
   CL_COLS, QUICK_MSGS, LOC_RULE, locRuleFor, locShouldSend, locWritesPerDay, locReadsPerDay, locPayload, friendView, meetPoint, joinFriend, arrived, BOARD_METRICS, groupBoard, sumShared,
   plansSorted, planNew, planRename, planDuplicate, planMove, planRemove, mapTabs, planSummary, planCompletion,
-  WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, NAME_HE, nameHe, SKI_PREFS, skiPref, routeOpts, POWER, netAllowed, powerPlan,
+  WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, WX_PLACES, WX_HOME, wxPlace, bikeWeatherUrl, bikeWeatherParse, wxPlaceUrl, NAME_HE, nameHe, SKI_PREFS, skiPref, voiceVolume, SEG, segKey, segIndex, rideSegTimes, segStats, segPace, segEstimate, segRows, MAP_LAYERS, layerPreset, routeOpts, POWER, netAllowed, powerPlan,
   meetMark, meetActive, meetCancel, tripSummary,
   DOC_CATS, DOC_MAX, DOC_MIME, docExt, docMime, docIsImage, docGuessCat, docTitle, docNew, docFileName, docsView, actDocs, sizeText,
   PLACE_ICONS, placeNew, elLayerOn, routeDirKnown, planEl, planRange, planRangeStr, pointNode, elTwins, planTwinFix, planDragEnd, clockToMs, trimPoints, rideEdit, isStill, AUTO_PAUSE, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, cropFree, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, bearing, turnDelta, edgeLine, pointAlong, turnDir, navManeuvers, navNext, routeHeading, headingOf, SLOPE_STEPS, SLOPE_COLORS, SLOPE_NAMES, slopeBand, elevOn, routeSlopes, slopeSum, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
