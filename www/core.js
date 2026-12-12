@@ -1303,6 +1303,17 @@ function navManeuvers(G, eids, o) {
   out.push({k: eids.length, at, kind: 'arrive', dir: 'arrive', el: null});
   return out;
 }
+/** ההנחיה הקולית לפנייה, בשתי מילים (בקשת נדב 12.12.2026): "שמאלה ל-16", "ימינה אל עליית הנוער", "ישר לרכבל X". בלי פנייה ובלי שם: null */
+const SAY_DIR = {straight: 'ישר', 'slight-right': 'ימינה', right: 'ימינה', 'slight-left': 'שמאלה', left: 'שמאלה', uturn: 'פרסה'};
+function navSay(G, m) {
+  if (!m || m.kind === 'arrive' || m.kind === 'walk') return null;
+  const x = m.el && G.el(m.el), d = SAY_DIR[m.dir] || 'ישר';
+  if (m.same && m.dir === 'straight') return null;   // ממשיכים באותו מסלול ישר: אין מה להגיד
+  if (m.kind === 'lift' || (x && x.t)) return d + ' לרכבל' + (x && (x.n || x.r) ? ' ' + (x.n || x.r) : '');
+  if (x && x.r) return d + ' ל-' + x.r;
+  const nm = x && x.n; if (nm) return d + ' אל ' + nm;
+  return d === 'ישר' ? null : d;
+}
 /** הפנייה הקרובה מהמקום שלי (k = קשת, along = מטרים בתוכה): {m, dist, after, gap} */
 function navNext(G, eids, mans, k, along) {
   let pos = along || 0; for (let i = 0; i < k && i < eids.length; i++) pos += G.edges[eids[i]].len;
@@ -1331,17 +1342,29 @@ function headingOf(pts, now) {
 
 /* --- ניווט בזמן אמת ---
    compiled: תוצאת planCompile/route (edges). st: {k (אינדקס קשת), off (מתי התחלתי לסטות), done: [..]} */
+/** כיוון הקשת (בכיוון הנסיעה) בנקודה along מטרים לאורך הקו השמור שלה */
+function edgeDirAt(G, e, along) {
+  const g = e.g, L = lineLen(g), a = pointAlong(g, Math.max(0, (along || 0) - 10)), b = pointAlong(g, Math.min(L, (along || 0) + 10));
+  return (bearing(a, b) + (edgeLine(G, e) === g ? 0 : 180)) % 360;
+}
 function navStart(compiled) { return {k: 0, off: null, done: [], arrived: false}; }
 function navUpdate(G, compiled, st, pos, now, o) {
-  o = Object.assign({offM: 60, offSec: 20, look: 6}, o || {});
+  o = Object.assign({offM: 60, offSec: 20, look: 6, joinM: 25, joinStillM: 12, joinDeg: 70}, o || {});
   st = Object.assign({}, st, {done: [...st.done]});
   const eids = compiled.edges, events = [];
   if (!eids.length) return {st, events, view: null};
+  // הכיוון שלי (בקשת נדב 12.12.2026): לפי 20 השניות האחרונות, כדי לא "להצטרף" למסלול כשרק עוברים לידו או נוסעים נגדו
+  // קפיצה (מהר מ-40 מ׳/ש׳, למשל מיקום ישן): מתחילים את השביל מחדש
+  { const t = (st.trail || []).filter(q => now - q[2] <= 20 * SEC && q[2] <= now), l = t[t.length - 1];
+    st.trail = [...(l && dist(l, [pos.lat, pos.lon]) > 40 * Math.max(1, (now - l[2]) / SEC) ? [] : t), [pos.lat, pos.lon, now]]; }
+  const myHd = (() => { const p = st.trail[st.trail.length - 1]; for (let i = 0; i < st.trail.length - 1; i++) { const q = st.trail[i]; if (dist(q, p) >= 8) return bearing(q, p); } return null; })();
   // מחפשים מהקשת הנוכחית קדימה (לא חוזרים אחורה), עם טולרנס
   let best = null;
+  // לפני ההצטרפות: קטע שהולך נגד הכיוון שלי (תוכנית הלוך-חזור באותו רחוב) נחשב רחוק יותר
+  const wrongWay = (k, r) => !st.joined && myHd != null && Math.abs(turnDelta(myHd, edgeDirAt(G, G.edges[eids[k]], r.along))) > o.joinDeg ? 40 : 0;
   for (let k = st.k; k < Math.min(eids.length, st.k + o.look); k++) {
-    const r = nearOnLine(G.edges[eids[k]].g, pos.lat, pos.lon);
-    if (!best || r.d < best.d - 5) best = Object.assign(r, {k});
+    const r = nearOnLine(G.edges[eids[k]].g, pos.lat, pos.lon); r.dd = r.d + wrongWay(k, r);
+    if (!best || r.dd < best.dd - 5) best = Object.assign(r, {k});
   }
   if (best.d > o.offM) {
     // לא קרוב להמשך: אולי אני במקום אחר בתוכנית (התחלתי באמצע, או חזרתי אליה בנקודה אחרת). מחפשים בכל התוכנית, קדימה קודם
@@ -1352,7 +1375,13 @@ function navUpdate(G, compiled, st, pos, now, o) {
     }
     if (any) { if (any.k < st.k) st.maxDone = 0; best = any; }
   }
-  const off = best.d > o.offM;
+  // הצטרפות ראשונה: קרוב באמת, ובכיוון המסלול. עומד (בלי כיוון) ממש על המסלול: מצטרף "על תנאי",
+  // וכשמתחיל לזוז נגד הכיוון חוזרים ל"אל המסלול". עד אז: "אל תחילת המסלול"
+  const dirAt = x => turnDelta(myHd, edgeDirAt(G, G.edges[eids[x.k]], x.along));
+  if (st.joinStill && myHd != null) { if (Math.abs(dirAt(best)) > 110) st.joined = false; st.joinStill = false; }
+  const joinOk = st.joined || (best.d <= o.joinM && (myHd == null ? best.d <= o.joinStillM : Math.abs(dirAt(best)) <= o.joinDeg));
+  if (!st.joined && joinOk && myHd == null) st.joinStill = true;
+  const off = best.d > o.offM || !joinOk;
   if (off) best = Object.assign(nearOnLine(G.edges[eids[st.k]].g, pos.lat, pos.lon), {k: st.k});   // בסטייה לא מתקדמים
   else if (best.k > st.k) for (let k = st.k; k < best.k; k++) { if (!st.done.includes(eids[k])) st.done.push(eids[k]); (st.doneK = st.doneK ? [...st.doneK] : []).includes(k) || st.doneK.push(k); }
   st.k = best.k;
@@ -2139,8 +2168,12 @@ const SKI_PREFS = [
   {k: 'shareBattery', label: 'שיתוף סוללה עם הקבוצה', type: 'toggle', def: false},
   {k: 'shareStats', label: 'שיתוף נתוני רכיבה עם הקבוצה', type: 'toggle', def: true},
   // קול (בקשת נדב 8.12.2026): אפשר לכבות הכול, ומה שנאמר הוא מילה אחת
-  {k: 'voice', label: '🔊 קול: מילה אחת (התחלה, השהייה, המשך, סיום, סטייה). כבוי = שקט לגמרי. המוזיקה רק מונמכת לרגע', type: 'toggle', def: true},
+  {k: 'voice', label: '🔊 כל ההקראות (התחלה, השהייה, סטייה, הנחיות). כבוי = שקט לגמרי. המוזיקה רק מונמכת לרגע', type: 'toggle', def: true},
+  // הנחיות קוליות בניווט (בקשת נדב 12.12.2026): שתי מילים לפני כל פנייה, אפשר לכבות בנפרד. העוצמה, המהירות וסוג הקול משותפים
+  {k: 'navVoice', label: '🧭 הנחיות קוליות בניווט (למשל: "שמאלה ל-16", "ימינה אל עליית הנוער")', type: 'toggle', def: true},
   // עוצמה, סוג קול וגובה (בקשת נדב 9.12.2026). עוצמה: 10 שלבים, מלחישה עד חזק
+  // מה מתנגן (בקשת נדב 12.12.2026): השיר מספוטיפיי וכו' בפס קטן למעלה, עם הקודם / עצירה / הבא. רק כשמשהו מתנגן
+  {k: 'music', label: '🎵 מה מתנגן (ספוטיפיי וכו\') בפס למעלה, עם ⏮ ⏯ ⏭', type: 'toggle', def: true},
   {k: 'voiceVol', label: '🔉 עוצמת הקול', type: 'range', def: 7, min: 1, max: 10},
   {k: 'voiceRate', label: 'מהירות הדיבור', type: 'choice', def: '1.4', options: [['0.9', 'איטי'], ['1.15', 'רגיל'], ['1.4', 'מהיר'], ['1.7', 'מהיר מאוד'], ['2', 'הכי מהיר']]},
   {k: 'voicePitch', label: 'גובה הקול', type: 'choice', def: '1', options: [['0.8', 'נמוך'], ['1', 'רגיל'], ['1.2', 'גבוה']]},
@@ -2542,6 +2575,6 @@ return {
   WEATHER_AT, WMO, compassHe, weatherUrl, skiCondition, weatherParse, weatherStale, WX_PLACES, WX_HOME, wxPlace, bikeWeatherUrl, bikeWeatherParse, wxPlaceUrl, NAME_HE, nameHe, SKI_PREFS, skiPref, voiceVolume, SEG, segKey, segIndex, rideSegTimes, segStats, segPace, segEstimate, segRows, MAP_LAYERS, layerPreset, routeOpts, POWER, netAllowed, powerPlan,
   meetMark, meetActive, meetCancel, tripSummary,
   DOC_CATS, DOC_MAX, DOC_MIME, docExt, docMime, docIsImage, docGuessCat, docTitle, docNew, docFileName, docsView, actDocs, sizeText,
-  PLACE_ICONS, placeNew, elLayerOn, routeDirKnown, planEl, planRange, planRangeStr, pointNode, elTwins, planTwinFix, planDragEnd, clockToMs, trimPoints, rideEdit, isStill, AUTO_PAUSE, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, cropFree, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, bearing, turnDelta, edgeLine, pointAlong, turnDir, navManeuvers, navNext, routeHeading, headingOf, SLOPE_STEPS, SLOPE_COLORS, SLOPE_NAMES, slopeBand, elevOn, routeSlopes, slopeSum, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
+  PLACE_ICONS, placeNew, elLayerOn, routeDirKnown, planEl, planRange, planRangeStr, pointNode, elTwins, planTwinFix, planDragEnd, clockToMs, trimPoints, rideEdit, isStill, AUTO_PAUSE, planTap, routeTo, planProgress, routePoints, pauseList, pausedBefore, rideActiveMs, pauseBetween, rideSplits, rideSummary, ridesHistory, geocodeUrl, geocodeParse, poiKinds, cropRect, cropFree, splitLine, navTiers, slopeProfile, slopeLevel, slopeName, bearing, turnDelta, edgeLine, pointAlong, turnDir, navManeuvers, navNext, navSay, routeHeading, edgeDirAt, headingOf, SLOPE_STEPS, SLOPE_COLORS, SLOPE_NAMES, slopeBand, elevOn, routeSlopes, slopeSum, isLinkEdge, linkReach, planSuggest, routeRecords, newRecord, squareCrop,
 };
 });
