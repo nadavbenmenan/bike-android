@@ -2162,7 +2162,8 @@ const SKI_PREFS = [
   {k: 'returnMargin', label: 'מרווח ביטחון בחזרה (דקות)', type: 'number', def: 15, min: 0, max: 60},
   {k: 'returnSoon', label: 'התראה "להתחיל לחזור" (דקות לפני)', type: 'number', def: 20, min: 5, max: 90},
   {k: 'returnAlerts', label: 'התראות חזרה', type: 'toggle', def: false},
-  {k: 'offRoute', label: 'רטט והקראה "סטייה" כשיוצאים מהתוכנית (בלי התראה, בקשת נדב 13.12.2026)', type: 'toggle', def: true},
+  // סטייה: רטט והקראה בלבד, בלי התראה (בקשת נדב 13.12.2026)
+  {k: 'offRoute', label: 'רטט והקראה "סטייה" כשיוצאים מהתוכנית', type: 'toggle', def: true},
   // כמה זמן המסך נשאר דולק כשהאפליקציה פתוחה, מהנגיעה האחרונה (בקשת נדב 13.12.2026). 0 = לפי הטלפון
   {k: 'screenOn', label: '💡 המסך נשאר דולק כשהאפליקציה פתוחה', type: 'choice', def: '0', options: [['0', 'לפי הטלפון'], ['1', 'דקה'], ['5', '5 דק׳'], ['10', '10 דק׳'], ['30', 'חצי שעה'], ['60', 'שעה']]},
   {k: 'track', label: 'הקלטה אוטומטית', type: 'toggle', def: false},
