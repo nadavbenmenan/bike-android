@@ -591,7 +591,7 @@ textarea{font:inherit;color:var(--ink);background:var(--soft);border:1px solid v
   <div class="btns"><button class="btn del" id="tmr-cancel" type="button">ביטול הטיימר</button><button class="btn" id="tmr-plus" type="button">+1 דקה</button><button class="btn primary" id="tmr-close" type="button">סגירה</button></div>
 </div></dialog>
 <dialog id="dlg-onboard" class="full" aria-label="התחלה"><div class="dlg" id="o-body"></div></dialog>
-<script>window.LOCAL_APP = 1; window.APP_BUILD = 25;</script>
+<script>window.LOCAL_APP = 1; window.APP_BUILD = 26;</script>
 <script src="core.js"></script>
 <script src="map.js"></script>
 <script src="terrain.js"></script>
@@ -2859,7 +2859,7 @@ function navTick(){
   NAV.st = r.st; NAV.view = r.view;
   if(NAV.paused) r.events = [];   // מושהה: בלי התראות
   for(const ev of r.events){
-    if(ev.type === 'off' && pref('offRoute')){ navigator.vibrate?.([300, 150, 300]); speak('סטייה'); notifyNow('⚠️ סטייה מהמסלול', `${Math.round(ev.d)} מ׳ מהמסלול של ${NAV.name}`, 'ski'); }
+    if(ev.type === 'off' && pref('offRoute')){ navigator.vibrate?.([300, 150, 300]); speak('סטייה'); }   // בלי התראה: ההקראה מספיקה (בקשת נדב 13.12.2026)
     if(ev.type === 'back') speak('חזרה');
     if(ev.type === 'joined' && !NAV.dragged && !NAV.paused){ navigator.vibrate?.(120); FOLLOW = true; setTimeout(followApply, 0); }
     if(ev.type === 'arrived'){ speak('הגעת'); toast('🏁 הגעת: ' + NAV.name, {ms: 5000}); }
@@ -3173,9 +3173,11 @@ async function rideStop(why, at){
   if(r.pausedAt){ r.pauses = [...(r.pauses || []), [r.pausedAt, Math.max(r.pausedAt, r.t1)]]; r.pausedAt = 0; }
   r.dist = Math.round(rideDist(r)); r.sec = Math.round(ל.rideActiveMs(r) / 1000); r.id = 'r' + r.t0;
   try{ r.segs = ל.rideSegTimes(G, track.pts.filter(p => p.t >= r.t0 && p.t <= r.t1), r.pauses); r.segV = 1; }catch(e){}   // זמני מקטעים (9.12.2026)
+  try{ const sm = ל.rideSummary(ל.cleanTrack(track.pts.filter(p => p.t >= r.t0 && p.t <= r.t1)), r.pauses); if(sm){ r.up = sm.up; r.moveSec = Math.round(sm.move / 1000); } }catch(e){}   // לכושר: עלייה וזמן בתנועה
   if(NAV && NAV.planId){ try{ navTick(); }catch(e){} r.plan = NAV.planId; r.planName = NAV.name; r.planPct = Math.round((NAV.view?.progress || 0) * 100); NAV = null; store(NAV_KEY, null); }
   store(RIDES_KEY, JSON.stringify([...ridesAll().filter(x => x.id !== r.id), r].slice(-500)));
   store(RIDE_KEY, null);
+  ridesExport();
   if(recRunning || NATIVE) await recStop(true);
   rideBar(); renderAll(); if(why === 'button') speak('סיום');
   toast(`🏁 ${why === 'idle' ? 'הרכיבה נעצרה לבד (3 שעות בלי תנועה). ' : ''}${hms(r.sec * 1000)} · ${km(r.dist)} ק״מ`, {ms: 6000});
@@ -3414,7 +3416,16 @@ $('rd-body').onclick = e => { const b = e.target.closest('[data-rm]'); if(b){ RD
     if(es.length){ $('dlg-ride').close(); show('map'); mapTab = 'map'; renderMap(); fitRoute(es); if(q.el){ mapSel = q.el; popOpen('el', q.el); } mapDraw(); } } };
 $('rd-close').onclick = () => $('dlg-ride').close();
 /** עריכה ומחיקה של רכיבה (בקשת נדב 8.12.2026): שם, וקיצור ההתחלה/הסוף (למשל שכחתי לעצור). מחיקה עם "ביטול" */
-const ridesSave = R => { store(RIDES_KEY, JSON.stringify(R)); renderAll(); };
+const ridesSave = R => { store(RIDES_KEY, JSON.stringify(R)); renderAll(); ridesExport(); };
+/** הרכיבות לאפליקציית "כושר" (13.12.2026): הורדות/אימון אופניים/רכיבות.json. כושר קוראת ומסמנת את מטרת הרכיבה של אותו יום */
+async function ridesExport(){
+  if(!NATIVE || !NPhone?.writeDownload) return;
+  const rides = ridesAll().filter(r => r.t1 && r.day).slice(-300).map(r => ({id: r.id || 'r' + r.t0, date: r.day, km: Math.round((r.dist || 0) / 100) / 10,
+    min: Math.round((r.t1 - r.t0) / 60000), rideMin: Math.round((r.moveSec || r.sec || 0) / 60), climb: r.up || 0, name: r.name || r.planName || ''}));
+  const text = JSON.stringify({app: 'bike', v: 1, rides});
+  if(text === store(PFX + 'ייצוא-כושר')) return;
+  try{ const x = await NPhone.writeDownload({name: 'רכיבות.json', text}); if(x?.saved) store(PFX + 'ייצוא-כושר', text); }catch(e){}
+}
 async function rideDelete(id){
   const r = ridesAll().find(x => x.id === id); if(!r || !(await sure('למחוק את הרכיבה?', '🗑 מחיקה', {no: 'ביטול', note: esc(dayShort(r.day)) + ' ' + clockAt(r.t0) + ' · ' + km(r.dist || 0) + ' ק״מ'}))) return;
   const before = ridesAll(); ridesSave(before.filter(x => x.id !== r.id)); if($('dlg-ride').open) $('dlg-ride').close();
@@ -3934,8 +3945,7 @@ function wmStart(){
 }
 function wmLoop(){
   clearInterval(wmT);
-  if(!WM) { if(NATIVE) NPhone.keepAwake({on: false}).catch(() => {}); return; }
-  if(NATIVE) NPhone.keepAwake({on: true}).catch(() => {});
+  awakeSync(); if(!WM) return;
   wmT = setInterval(() => {
     if(!WM) return clearInterval(wmT);
     const plan = wPlans().find(p => p.id === WM.plan); if(!plan){ WM = null; wmSave(); return; }
@@ -3944,7 +3954,7 @@ function wmLoop(){
       if(ev.type === 'beep' && pref('warmBeep')){ beepBurst(1, true); navigator.vibrate?.(150); }
       if(ev.type === 'say' && pref('warmVoice')) speak(ev.text);
       if(ev.type === 'soon' && pref('warmVoice')) speak(ev.text);
-      if(ev.type === 'done'){ speak('סיום'); toast('🎉 החימום הסתיים', {ms: 4000}); clearInterval(wmT); if(NATIVE) NPhone.keepAwake({on: false}).catch(() => {}); }
+      if(ev.type === 'done'){ speak('סיום'); toast('🎉 החימום הסתיים', {ms: 4000}); clearInterval(wmT); setTimeout(awakeSync, 0); }
     }
     if(r.events.length) wmSave();
     if(screen === 'warm' && !document.hidden) renderWarm();
@@ -4149,7 +4159,7 @@ function renderPrefs(){
   $('pf-mapstyle').innerHTML = prefRow('mapStyle');
   // סוללה ורשת
   const n = groupSize(), pp = ל.powerPlan(D.config, Math.max(2, n), 0), P = ל.POWER[pref('power')] || ל.POWER.normal;
-  $('pf-power').innerHTML = prefRow('offline') + `<div class="field"><label>עדכונים בזמן אמת</label><div class="opts">${Object.entries(ל.POWER).map(([k, x]) => `<button type="button" data-sp="power" data-v="${k}" class="${pref('power') === k ? 'on' : ''}">${esc(x.label)}</button>`).join('')}</div>
+  $('pf-power').innerHTML = prefRow('offline') + prefRow('screenOn') + `<div class="field"><label>עדכונים בזמן אמת</label><div class="opts">${Object.entries(ל.POWER).map(([k, x]) => `<button type="button" data-sp="power" data-v="${k}" class="${pref('power') === k ? 'on' : ''}">${esc(x.label)}</button>`).join('')}</div>
     <div class="note">${esc(P.note)}.\nבעמידה ממושכת (מעל 3 דקות, למשל בצהריים) ה-GPS מאט לבד.</div></div>
     <div class="note">📍 ${pref('offline') ? 'ללא אינטרנט: המיקום לא נשלח לאף אחד.' : 'המיקום נשאר בטלפון.'}
 ${pref('offline') ? '' : '🔋 מה עוד חוסך: "חיסכון בסוללה", סגנון מפה "שטח בלבד" (הגדרות ← תצוגה), ולסגור את המסך (הרכיבה ממשיכה).'}</div>`;
@@ -4233,6 +4243,7 @@ async function setPref(k, v, el){
     {no: 'לא', note: k === 'shareLoc' ? 'החברים יראו איפה אני במפה, גם כשהאפליקציה ברקע בזמן הקלטה. אפשר לכבות בכל רגע כאן.' : 'נשלח יחד עם המיקום'}))){ if(el) el.checked = false; return; }
   saveConfig({[k]: v});
   if(k === 'offline' || k === 'layWx') setTimeout(renderWxBox, 0);
+  if(k === 'screenOn'){ AWAKE_T = Date.now(); awakeSync(); }
   if(k === 'offline'){ if(v){ clStopAll(); toast('✈️ ללא אינטרנט: שום דבר לא נשלח ולא מתקבל. ה-GPS והרכיבה ממשיכים', {ms: 5000}); } else { clStart(); wxLoad(); toast('🌐 חזרנו לרשת'); } }
   if(['offline', 'power', 'shareLoc', 'shareBattery'].includes(k)) trackSync();
   if(k === 'shareStats' && v) Object.keys(SUM).forEach(shareDayStats);
@@ -4323,6 +4334,20 @@ async function permsSetup(){
 }
 document.addEventListener('visibilitychange', () => { if(!document.hidden) setTimeout(permRefresh, 600); });   // חוזרים מהגדרות הטלפון: המצב מתעדכן
 
+/* ---------- המסך דולק (בקשת נדב 13.12.2026): לפי ההגדרה, מהנגיעה האחרונה. בחימום תמיד דולק ---------- */
+var AWAKE_T = Date.now(), AWAKE_ON = null;   // var: החימום יכול לקרוא לזה כבר בעלייה
+function awakeSync(){
+  const min = +pref('screenOn') || 0, want = !!WM || (min > 0 && !document.hidden && Date.now() - AWAKE_T < min * 60000);
+  if(want === AWAKE_ON) return; AWAKE_ON = want;
+  if(NATIVE) NPhone.keepAwake({on: want}).catch(() => {});
+}
+['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, () => { AWAKE_T = Date.now(); if(!AWAKE_ON) awakeSync(); }, {passive: true, capture: true}));
+document.addEventListener('visibilitychange', () => { if(!document.hidden) AWAKE_T = Date.now(); awakeSync(); });
+setInterval(awakeSync, 15000);
+/* ---------- בניווט: מדליקים את המסך ורואים את האפליקציה לפני פתיחת הנעילה (בקשת נדב 13.12.2026) ---------- */
+var LOCK_ON = null;
+setInterval(() => { const want = !!NAV; if(want === LOCK_ON || !NATIVE) return; LOCK_ON = want; NPhone.showOnLock?.({on: want})?.catch?.(() => {}); }, 2000);
+
 /* ---------- התקנה חדשה: שם, או שחזור מגיבוי ---------- */
 function onboard(){
   $('o-body').innerHTML = `<div style="text-align:center;padding-top:30px"><img src="icon-192.png" width="96" height="96" alt="" style="border-radius:22px">
@@ -4349,6 +4374,7 @@ recAuto().then(navRestore);
 setTimeout(() => wxLoad(), 1200);
 setTimeout(() => wxBoxLoad(), 1300);
 setTimeout(() => segBackfill(), 3000);
+setTimeout(() => ridesExport(), 4000);   // רכיבות קיימות לכושר
 if(LOCAL){
   updBadge(); setTimeout(() => checkUpdate(), 2500); backupDaily();
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden'){ mirrorNow(); return; } checkUpdate(); backupDaily(); wxLoad(); wxBoxLoad(); });

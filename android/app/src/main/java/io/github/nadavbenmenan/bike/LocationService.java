@@ -215,7 +215,7 @@ public class LocationService extends Service {
         if (!off) joined = true;
         if (off && !joined) { offSince = 0; }
         else if (!off) { rk = best; if (offAlerted) say("⚠️", "חזרת למסלול", false, "חזרה"); offSince = 0; offAlerted = false; }
-        else { if (offSince == 0) offSince = now; else if (!offAlerted && now - offSince >= 20_000) { offAlerted = true; say("⚠️ סטית מהמסלול", Math.round(bd) + " מ׳ מהמסלול של " + routeName, true, "סטייה"); } }
+        else { if (offSince == 0) offSince = now; else if (!offAlerted && now - offSince >= 20_000) { offAlerted = true; buzz(); say("⚠️ סטית מהמסלול", "", false, "סטייה"); } }   // סטייה: בלי התראה, רק רטט והקראה (בקשת נדב 13.12.2026)
         double total = cum[cum.length - 1], done = cum[rk];
         if (joined && !off) {
             while (turnNext < turnsAt.length && turnsAt[turnNext] < done - 5) turnNext++;   // פניות שכבר עברו
@@ -241,6 +241,11 @@ public class LocationService extends Service {
         word(w);
     }
 
+    void buzz() {
+        if (MainActivity.visible) return;
+        try { android.os.Vibrator v = (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v != null) v.vibrate(android.os.VibrationEffect.createWaveform(new long[]{0, 300, 150, 300}, -1)); } catch (Exception e) {}
+    }
     void idleCheck() {
         long now = System.currentTimeMillis();
         if (now - movedAt >= IDLE_ASK + IDLE_STOP) { finish("idle"); return; }

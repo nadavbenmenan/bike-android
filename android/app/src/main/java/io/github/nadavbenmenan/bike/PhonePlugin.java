@@ -205,6 +205,36 @@ public class PhonePlugin extends Plugin {
     }
 
 
+    /** קובץ JSON בהורדות/<שם האפליקציה>/ בלי לפתוח שיתוף (13.12.2026: הרכיבות לאפליקציית "כושר"). מחליף קובץ קודם באותו שם. */
+    @PluginMethod
+    public void writeDownload(PluginCall call) {
+        try {
+            String name = call.getString("name", "");
+            if (name.isEmpty() || name.contains("/") || name.contains("..")) { call.reject("bad name"); return; }
+            byte[] data = call.getString("text", "").getBytes(StandardCharsets.UTF_8);
+            boolean saved = false;
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentResolver cr = getContext().getContentResolver();
+                String rel = Environment.DIRECTORY_DOWNLOADS + "/" + getContext().getString(R.string.app_name) + "/";
+                Uri coll = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                Uri cur = null;
+                try (Cursor c = cr.query(coll, new String[]{MediaStore.MediaColumns._ID},
+                        MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?", new String[]{name, rel}, null)) {
+                    if (c != null && c.moveToNext()) cur = ContentUris.withAppendedId(coll, c.getLong(0));
+                } catch (Exception ignored) { }
+                if (cur == null) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, rel);
+                    cur = cr.insert(coll, v);
+                }
+                if (cur != null) { try (OutputStream out = cr.openOutputStream(cur, "wt")) { out.write(data); } saved = true; }
+            }
+            JSObject r = new JSObject(); r.put("saved", saved); call.resolve(r);
+        } catch (Exception e) { call.reject(e.getMessage()); }
+    }
+
     /** ייצוא נתונים (אקסל): נשמר בהורדות, ונפתח "שיתוף" (דרייב, מייל, וואטסאפ, פתיחה באקסל). */
     @PluginMethod
     public void exportFile(PluginCall call) {
@@ -365,6 +395,17 @@ public class PhonePlugin extends Plugin {
     }
 
     /** המסך לא נכבה (ניווט, חימום) */
+    /** בניווט: מדליקים את המסך ורואים את האפליקציה לפני פתיחת הנעילה (בקשת נדב 13.12.2026). הנעילה עצמה נשארת */
+    @PluginMethod
+    public void showOnLock(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        getActivity().runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= 27) getActivity().setShowWhenLocked(on);
+            else if (on) getActivity().getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
+            else getActivity().getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
+            call.resolve();
+        });
+    }
     @PluginMethod
     public void keepAwake(PluginCall call) {
         boolean on = call.getBoolean("on", false);
