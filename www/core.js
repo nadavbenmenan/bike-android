@@ -1077,7 +1077,7 @@ function planProgress(G, compiled, points, st, o) {
   st = st || navStart(compiled); let view = null; const events = [];
   for (const p of points) {
     if (p.acc != null && p.acc > 40) continue;
-    const r = navUpdate(G, compiled, st, {lat: p.lat, lon: p.lon}, p.t, o);
+    const r = navUpdate(G, compiled, st, {lat: p.lat, lon: p.lon, acc: p.acc}, p.t, o);
     st = r.st; if (r.view) view = r.view; events.push(...r.events.map(e => Object.assign({t: p.t}, e)));
   }
   return {st, view, events, pct: view ? view.progress : 0};
@@ -1275,9 +1275,25 @@ const lineOut = (g, m) => bearing(g[0], pointAlong(g, Math.min(m || 25, lineLen(
 const lineIn = (g, m) => { const r = g.slice().reverse(); return (lineOut(r, m) + 180) % 360; };
 /** סוג החץ לפי הזווית */
 function turnDir(d) { const a = Math.abs(d); return a < 25 ? 'straight' : a > 150 ? 'uturn' : (a < 60 ? 'slight-' : '') + (d > 0 ? 'right' : 'left'); }
+/** האם יש בצומת על מה להתבלבל (בקשת נדב 18.12.2026: "אמר שמאלה כשלא היו עוד אופציות").
+    הכיוונים של כל הדרכים שיוצאות מהצומת, ביחס לכיוון שבו הגעתי (בלי הדרך שממנה באתי ובלי פרסה).
+    פנייה נאמרת רק אם יש דרך אחרת ישרה כמו שלי או יותר (צומת T, פנייה מהכביש הראשי), או דרך אחרת בכיוון דומה לשלי (עד 45°).
+    כשהדרך שלי היא הכי ישרה והאחרות חדות ממנה בהרבה (כביש שמתעקל ושביל צדדי): ממשיכים, בלי הנחיה */
+function turnAmbiguous(G, n, p, e, delta) {
+  const inH = lineIn(edgeLine(G, p)), mine = turnDelta(inH, lineOut(edgeLine(G, e))), opts = [];
+  for (const i of [...n.out, ...n.in]) {
+    const x = G.edges[i]; if (!x || x.dead || x.kind === 'walk' || x === e || x === p) continue;
+    const g = x.from === n.id ? edgeLine(G, x) : edgeLine(G, x).slice().reverse();
+    if (lineLen(g) < 8) continue;   // קטע זעיר (מעבר חצייה, שארית): לא אופציה
+    const d = turnDelta(inH, lineOut(g));
+    if (Math.abs(d) > 150 || Math.abs(turnDelta(mine, d)) < 12) continue;   // פרסה / הדרך שלי עצמה (הקשת ההפוכה)
+    if (!opts.some(q => Math.abs(turnDelta(q, d)) < 12)) opts.push(d);
+  }
+  return opts.some(d => Math.abs(d) < Math.abs(delta) + 15 || Math.abs(turnDelta(d, delta)) < 45);
+}
 /** הפניות לאורך מסלול: [{k, at, kind: 'turn'|'lift'|'walk'|'arrive', dir, el, same, delta}]. at = מרחק מתחילת המסלול */
 function navManeuvers(G, eids, o) {
-  o = Object.assign({junctions: true, minTurn: 35, merge: 20}, o || {});
+  o = Object.assign({junctions: true, minTurn: 35, merge: 20, jog: 45}, o || {});
   const out = [], real = e => e && !e.dead && e.kind !== 'walk';
   let at = 0, lastEl = null;
   for (let k = 0; k < eids.length; k++) {
@@ -1290,7 +1306,7 @@ function navManeuvers(G, eids, o) {
     if (o.junctions) {
       if (e.kind === 'walk') { if (change && e.len >= 60) m = {kind: 'walk'}; }
       else if (change || others.length) m = {kind: e.kind === 'lift' ? 'lift' : 'turn'};
-    } else if (others.length && Math.abs(delta) >= o.minTurn && e.kind !== 'walk') m = {kind: 'turn'};
+    } else if (others.length && Math.abs(delta) >= o.minTurn && e.kind !== 'walk' && turnAmbiguous(G, n, p, e, delta)) m = {kind: 'turn'};
     if (m) {
       Object.assign(m, {k, at, delta: Math.round(delta), dir: turnDir(delta), el: e.el, same: e.el === lastEl});
       const last = out[out.length - 1];
@@ -1300,7 +1316,26 @@ function navManeuvers(G, eids, o) {
     if (e.kind !== 'walk') lastEl = e.el;
     at += e.len;
   }
+  // זיגזג במעבר חצייה (בקשת נדב 21.12.2026: "הלכתי ישר" אבל אמר שמאלה ואז ימינה): שתי פניות הפוכות בתוך o.jog מטרים
+  // הן הנחיה אחת לפי הכיוון הכולל, ובלי הנחיה בכלל אם בסך הכול ממשיכים ישר
+  for (let i = 0; i + 1 < out.length; i++) {
+    const a = out[i], b = out[i + 1];
+    if (a.kind !== 'turn' || b.kind !== 'turn' || b.at - a.at > o.jog || Math.sign(a.delta) === Math.sign(b.delta)) continue;
+    const net = Math.round(turnDelta(lineIn(edgeLine(G, G.edges[eids[a.k - 1]])), lineOut(edgeLine(G, G.edges[eids[b.k]]))));
+    out.splice(i, 2, ...(Math.abs(net) < o.minTurn ? [] : [Object.assign({}, b, {k: a.k, at: a.at, delta: net, dir: turnDir(net)})]));
+    i--;
+  }
   out.push({k: eids.length, at, kind: 'arrive', dir: 'arrive', el: null});
+  return out;
+}
+/** בלי "פרסה" מיותרת (בקשת נדב 21.12.2026): קטע קצר שהולכים בו ומיד חוזרים באותה דרך (חיבור בין חלקי תוכנית) יוצא מהניווט */
+function navClean(G, eids, maxM) {
+  maxM = maxM || 80; const out = [];
+  for (const i of eids) {
+    const e = G.edges[i], p = out.length && G.edges[out[out.length - 1]];
+    if (p && p.from === e.to && p.to === e.from && p.len <= maxM) { out.pop(); continue; }
+    out.push(i);
+  }
   return out;
 }
 /** ההנחיה הקולית לפנייה, בשתי מילים (בקשת נדב 12.12.2026): "שמאלה ל-16", "ימינה אל עליית הנוער", "ישר לרכבל X". בלי פנייה ובלי שם: null */
@@ -1347,9 +1382,62 @@ function edgeDirAt(G, e, along) {
   const g = e.g, L = lineLen(g), a = pointAlong(g, Math.max(0, (along || 0) - 10)), b = pointAlong(g, Math.min(L, (along || 0) + 10));
   return (bearing(a, b) + (edgeLine(G, e) === g ? 0 : 180)) % 360;
 }
+/** חזרה לתוכנית אחרי סטייה, או המשך אחרי נקודה בדרך (בקשת נדב 18.12.2026, כמו וויז):
+    הדרך מהצומת from אל התוכנית שנשארה (מהקשת k), ומשם ההמשך שלה. נכנסים איפה שהכי משתלם:
+    הזמן עד שם, ועוד חצי מהזמן של מה שמדלגים בתוכנית (כדי לא לקצר את כל התוכנית, ולא לחזור אחורה בלי צורך).
+    מחזיר את הקשתות החדשות (כמו route) עם joinAt (איפה נכנסים) ו-lead (כמה קשתות עד שם), או null */
+function navRejoin(G, eids, k, from, o) {
+  if (from == null || !eids.length) return null;
+  const {D, P} = dijkstra(G, from, o);
+  let best = null, skip = 0;
+  for (let j = Math.max(0, k); j <= eids.length; j++) {
+    const n = j < eids.length ? G.edges[eids[j]].from : G.edges[eids[eids.length - 1]].to;
+    if (isFinite(D[n])) { const c = D[n] + 0.5 * skip; if (!best || c < best.c) best = {j, n, c}; }
+    if (j < eids.length) skip += edgeCost(G, G.edges[eids[j]], o);
+    if (best && skip * 0.5 > best.c + 600) break;   // רחוק מדי קדימה: לא ישתפר
+  }
+  if (!best) return null;
+  const lead = []; for (let v = best.n; v !== from; v = G.edges[P[v]].from) lead.unshift(P[v]);
+  return Object.assign(pathInfo(G, [...lead, ...eids.slice(best.j)], o), {joinAt: best.j, lead: lead.length});
+}
+/** נקודה בדרך: מהצומת from אל הנקודה via, ומשם חזרה לתוכנית שנשארה (מהקשת k). null: אין דרך */
+function navVia(G, eids, k, from, via, o) {
+  const vn = nearestNode(G, via.lat, via.lon, true); if (!vn || from == null) return null;
+  const a = route(G, from, vn.id, o); if (!a) return null;
+  const b = navRejoin(G, eids, k, vn.id, o);
+  return Object.assign(pathInfo(G, [...a.edges, ...(b ? b.edges : [])], o), {viaAt: a.edges.length, via});
+}
+/** רכיבה שעשיתי ← תוכנית (בקשת נדב 18.12.2026). כל נקודה עד 25 מ׳ מקו מקבלת את הקו הקרוב,
+    רצפים קצרים (פחות מ-3 נקודות או 30 מ׳: קפיצת GPS לרחוב שכן) נזרקים, וכל רצף נהיה קטע "קו~מנקודה~עד נקודה".
+    חיבורים קצרים שחסרים משלימה התוכנית לבד (planCompile). מחזיר רשימת פריטים לתוכנית */
+function rideToPlan(G, points, pauses) {
+  pauses = pauses || [];
+  const P = cleanTrack(points).filter(p => (p.acc == null || p.acc <= 30) && !pauses.some(([a, b]) => p.t > a && p.t < b));
+  let runs = [];
+  for (const p of P) {
+    const r = nearestEdge(G, p.lat, p.lon, ['piste'], null, 25); if (!r) continue;
+    const e = G.edges[r.edge], q = pointAlong(e.g, r.along), last = runs[runs.length - 1];
+    if (last && last.el === e.el) {
+      // הלוך וחזור באותו קו: כשמתקרבים חזרה להתחלה ב-30 מ׳ ויותר, הקטע נסגר בנקודה הרחוקה ומתחיל קטע חדש ממנה
+      const d = dist(last.a, q);
+      if (d > last.far) { last.far = d; last.b = q; last.n++; }
+      else if (last.far - d > 30) runs.push({el: e.el, a: last.b, b: q, n: 1, far: dist(last.b, q)});
+      else last.n++;
+    } else runs.push({el: e.el, a: q, b: q, n: 1, far: 0});
+  }
+  runs = runs.filter(r => r.n >= 3 && dist(r.a, r.b) >= 30);
+  const out = [];
+  // קטעים של אותו קו שהופרדו ברעש: מחברים רק אם ממשיכים באותו כיוון
+  for (const r of runs) { const l = out[out.length - 1]; if (l && l.el === r.el && dist(l.a, r.b) > dist(l.a, l.b)) l.b = r.b; else out.push(Object.assign({}, r)); }
+  const f = q => q[0].toFixed(6) + ',' + q[1].toFixed(6);
+  return out.map(r => r.el + '~' + f(r.a) + '~' + f(r.b));
+}
 function navStart(compiled) { return {k: 0, off: null, done: [], arrived: false}; }
 function navUpdate(G, compiled, st, pos, now, o) {
-  o = Object.assign({offM: 60, offSec: 20, look: 6, joinM: 25, joinStillM: 12, joinDeg: 70}, o || {});
+  // סטייה (בקשת נדב 18.12.2026: "אמר אחרי מלא זמן, וכמה פעמים שלא לצורך"): 35 מ׳ במשך 8 שניות (היה 60 מ׳ ו-20 שניות).
+  // חזרה רק כשממש קרוב (70% מהסף), ואחרי חזרה סטייה חדשה רק אחרי זמן כפול, כדי שלא יקפוץ סטייה-חזרה-סטייה בגלל רעש. נקודה לא מדויקת מרחיבה את הסף
+  o = Object.assign({offM: 35, offSec: 8, divM: 25, divSec: 4, parM: 60, look: 6, joinM: 25, joinStillM: 12, joinDeg: 70}, o || {});
+  o.offM = Math.max(o.offM, Math.min(60, (pos.acc || 0) * 1.2));
   st = Object.assign({}, st, {done: [...st.done]});
   const eids = compiled.edges, events = [];
   if (!eids.length) return {st, events, view: null};
@@ -1358,6 +1446,11 @@ function navUpdate(G, compiled, st, pos, now, o) {
   { const t = (st.trail || []).filter(q => now - q[2] <= 20 * SEC && q[2] <= now), l = t[t.length - 1];
     st.trail = [...(l && dist(l, [pos.lat, pos.lon]) > 40 * Math.max(1, (now - l[2]) / SEC) ? [] : t), [pos.lat, pos.lon, now]]; }
   const myHd = (() => { const p = st.trail[st.trail.length - 1]; for (let i = 0; i < st.trail.length - 1; i++) { const q = st.trail[i]; if (dist(q, p) >= 8) return bearing(q, p); } return null; })();
+  // הכיוון ב-8 השניות האחרונות: לזיהוי מהיר של יציאה מהדרך, או נסיעה במקביל אליה (21.12.2026)
+  // עומד: כל הנקודות של 8 השניות האחרונות (לפחות 3) בתוך 12 מ׳ מהממוצע שלהן, גם כשה-GPS קופץ
+  const rec = st.trail.filter(q => now - q[2] <= 8 * SEC), mid = rec.length && [rec.reduce((a, q) => a + q[0], 0) / rec.length, rec.reduce((a, q) => a + q[1], 0) / rec.length];
+  const stopped = rec.length >= 3 && rec.every(q => dist(q, mid) <= 12);
+  const hdNow = stopped ? null : (() => { const p = st.trail[st.trail.length - 1]; for (const q of rec) if (dist(q, p) >= 8) return bearing(q, p); return null; })();
   // מחפשים מהקשת הנוכחית קדימה (לא חוזרים אחורה), עם טולרנס
   let best = null;
   // לפני ההצטרפות: קטע שהולך נגד הכיוון שלי (תוכנית הלוך-חזור באותו רחוב) נחשב רחוק יותר
@@ -1381,15 +1474,24 @@ function navUpdate(G, compiled, st, pos, now, o) {
   if (st.joinStill && myHd != null) { if (Math.abs(dirAt(best)) > 110) st.joined = false; st.joinStill = false; }
   const joinOk = st.joined || (best.d <= o.joinM && (myHd == null ? best.d <= o.joinStillM : Math.abs(dirAt(best)) <= o.joinDeg));
   if (!st.joined && joinOk && myHd == null) st.joinStill = true;
-  const off = best.d > o.offM || !joinOk;
+  // עומד (רמזור, בקשת נדב 21.12.2026: "באותה נקודה התחרפן, עמדתי ברמזור"): רעש ה-GPS לא מזיז אותי על המסלול,
+  // כדי שההנחיה והסיבוב של המפה לא יקפצו בין הקטעים הקטנים של הצומת
+  const still = st.joined && (stopped || myHd == null) && st.along != null && st.k < eids.length;
+  if (still && !st.offAlerted) { const r = nearOnLine(G.edges[eids[st.k]].g, pos.lat, pos.lon); if (r.d <= o.offM) best = Object.assign(r, {k: st.k, along: st.along}); }
+  // במקביל לדרך (בקשת נדב 21.12.2026: "אם אני הולך במקביל לאותו ציר זה תקין"): עד parM מ׳ ובאותו כיוון (עד 30°) = לא סטייה.
+  // פונה ממנה (יותר מ-50°): סטייה כבר מ-25 מ׳ אחרי 4 שניות ("אמר סטייה רק 150 מטר מהירידה")
+  const rDir = st.joined && hdNow != null ? turnDelta(hdNow, edgeDirAt(G, G.edges[eids[best.k]], best.along)) : null;
+  const parallel = rDir != null && Math.abs(rDir) <= 30 && best.d <= o.parM, diverge = rDir != null && Math.abs(rDir) > 50 && now - (st.backAt || -1e12) >= 30 * SEC;   // מיד אחרי "חזרה": בלי קיצור, נגד קפיצות
+  const thr = diverge ? o.divM : o.offM;
+  const off = (!parallel && best.d > (st.offAlerted ? thr * 0.7 : thr)) || !joinOk;
   if (off) best = Object.assign(nearOnLine(G.edges[eids[st.k]].g, pos.lat, pos.lon), {k: st.k});   // בסטייה לא מתקדמים
   else if (best.k > st.k) for (let k = st.k; k < best.k; k++) { if (!st.done.includes(eids[k])) st.done.push(eids[k]); (st.doneK = st.doneK ? [...st.doneK] : []).includes(k) || st.doneK.push(k); }
-  st.k = best.k;
+  st.k = best.k; st.along = off ? null : best.along;
   // בדרך להתחלה (תיקון 9.12.2026): עד שמגיעים למסלול בפעם הראשונה זו לא סטייה, אלא "לתחילת המסלול"
   if (!off && !st.joined) { st.joined = true; events.push({type: 'joined'}); }
   if (off && !st.joined) { st.off = null; }
-  else if (off) { if (st.off == null) st.off = now; else if (now - st.off >= o.offSec * SEC && !st.offAlerted) { st.offAlerted = true; events.push({type: 'off', d: best.d}); } }
-  else { if (st.offAlerted) events.push({type: 'back'}); st.off = null; st.offAlerted = false; }
+  else if (off) { if (st.off == null) st.off = now; else if (now - st.off >= (diverge ? o.divSec : o.offSec) * SEC * (now - (st.backAt || -1e12) < 30 * SEC ? 2 : 1) && !st.offAlerted) { st.offAlerted = true; events.push({type: 'off', d: best.d}); } }
+  else { if (st.offAlerted) { events.push({type: 'back'}); st.backAt = now; } st.off = null; st.offAlerted = false; }
   const e = G.edges[eids[st.k]], total = eids.reduce((s, i) => s + G.edges[i].len, 0);
   // ההתקדמות לא יורדת בגלל רעש GPS (רק בסטייה אמיתית היא נעצרת)
   const doneLen = Math.max(st.maxDone || 0, eids.slice(0, st.k).reduce((s, i) => s + G.edges[i].len, 0) + Math.min(best.along, e.len));
@@ -2181,7 +2283,7 @@ const SKI_PREFS = [
   {k: 'voiceRate', label: 'מהירות הדיבור', type: 'choice', def: '1.4', options: [['0.9', 'איטי'], ['1.15', 'רגיל'], ['1.4', 'מהיר'], ['1.7', 'מהיר מאוד'], ['2', 'הכי מהיר']]},
   {k: 'voicePitch', label: 'גובה הקול', type: 'choice', def: '1', options: [['0.8', 'נמוך'], ['1', 'רגיל'], ['1.2', 'גבוה']]},
   {k: 'voicePick', label: 'סוג הקול', type: 'voice', def: ''},
-  {k: 'autoPause', label: '⏸ השהייה אוטומטית אחרי חצי דקה בלי תנועה (וממשיך לבד כשזזים)', type: 'toggle', def: true},
+  {k: 'autoPause', label: '⏸ השהייה אוטומטית כשעוצרים (תוך כמה שניות, וממשיך לבד כשזזים)', type: 'toggle', def: true},
   {k: 'warmVoice', label: 'הקראת התרגיל הבא בחימום', type: 'toggle', def: true},
   {k: 'warmBeep', label: 'צפצוף במעבר תרגיל', type: 'toggle', def: true},
   // אופניים: נקודות במפה. ברזיות מוצגות, השאר רק אם מפעילים (בקשת נדב 7.12.2026: מסך נקי)
@@ -2385,9 +2487,9 @@ function rideEdit(r, ed, pts) {
   out.dist = Math.round(d); out.sec = Math.round(rideActiveMs(out) / 1000);
   return out;
 }
-/** השהייה אוטומטית (בקשת נדב 8.12.2026): חצי דקה בלי תנועה. בטלפון השירות ברקע עושה את זה (אותם ספים); כאן לבדיקה ולאתר.
+/** השהייה אוטומטית (בקשת נדב 8.12.2026, מהיר יותר 21.12.2026): 10 שניות בלי תנועה. בטלפון השירות ברקע עושה את זה (אותם ספים); כאן לבדיקה ולאתר.
  *  pts = הנקודות האחרונות. עומדים: כל הנקודות המדויקות ב-30 השניות האחרונות בתוך 15 מ׳ מהאחרונה, ובלי מהירות מעל 1.5 מ׳/ש׳ */
-const AUTO_PAUSE = {sec: 30, still: 15, moveM: 20, spd: 1.5};
+const AUTO_PAUSE = {sec: 10, still: 15, moveM: 20, spd: 1};   // 21.12.2026: 10 שניות (היה חצי דקה). בטלפון: 6 שניות לפי מהירות ה-GPS
 function isStill(pts, now) {
   const P = (pts || []).filter(p => p.acc == null || p.acc <= 40), last = P[P.length - 1];
   if (!last || now - P[0].t < AUTO_PAUSE.sec * 1000) return false;
@@ -2570,7 +2672,7 @@ return {
   actUpdate, actMove, actReorder, actAdd, actDuplicate, actCopyToDay, actRemove, actStatus, actReminders, warmFor, daySummaryLine,
   WARM_PLANS, warmPlans, warmTotal, warmStart, warmTick, warmPause, warmResume, warmSkip, warmView, warmCopy, warmMoveEx,
   DIFF, DIFF_NAME, DIFF_COLOR, LIFT_NAME, buildGraph, edgeOk, dijkstra, route, pathInfo, steps, elName, nearestNode, nearestEdge, whereAmI,
-  elChain, entryNodes, walkTo, planCompile, planFill, planAtoB, planLoop, routeHome, navStart, navUpdate, returnAlert, liftStatus, statusMark, statusMap, needsSuperski, searchMap, project, unproject, terrainRect, TOPO, topoUrl, BASEMAPS, mapStyle, tileUrl,
+  turnAmbiguous, navRejoin, navClean, navVia, rideToPlan, elChain, entryNodes, walkTo, planCompile, planFill, planAtoB, planLoop, routeHome, navStart, navUpdate, returnAlert, liftStatus, statusMark, statusMap, needsSuperski, searchMap, project, unproject, terrainRect, TOPO, topoUrl, BASEMAPS, mapStyle, tileUrl,
   KINDS, KIND_HE, STATUS_HE, TRACK, cleanTrack, kinematics, classifyPoints, segmentTrack, matchSegment, analyzeDay, dayStats, emptyStats, runGroups, runInfo,
   pointKmh, pointAt, replayAt, daySeries, timeSplit, SPEED_BANDS, speedColor, speedLines, sumStats, compareDays, shareStats, coverage, gpx, packTrack, unpackTrack, liveStatus,
   CL_COLS, QUICK_MSGS, LOC_RULE, locRuleFor, locShouldSend, locWritesPerDay, locReadsPerDay, locPayload, friendView, meetPoint, joinFriend, arrived, BOARD_METRICS, groupBoard, sumShared,
